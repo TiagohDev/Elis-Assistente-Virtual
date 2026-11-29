@@ -56,6 +56,11 @@ class VigiaFacial:
         else:
             self._cooldown_ate = time.time() + self.COOLDOWN
 
+    def atualizar(self, pessoa: Pessoa):
+        """Chamado quando a pessoa atual mudou de nome."""
+        if self._atual is not None and self._atual.id == pessoa.id:
+            self._atual = pessoa
+
     def esquecer(self, pessoa: Pessoa):
         self._ultimo_visto.pop(pessoa.id, None)
         if self._atual and self._atual.id == pessoa.id:

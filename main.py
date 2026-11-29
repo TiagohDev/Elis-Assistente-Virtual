@@ -6,7 +6,7 @@ import time
 from camera import Camera
 from cerebro import Cerebro, Memoria, ProvedorOllama
 from config import (CAMERA_INICIAL_LIGADA, MICROFONE_INICIAL_LIGADO, PADRAO_ESQUECER,
-                    PADRAO_COMANDO, PADRAO_QUEM_SOU, PADRAO_SAIDA, PADRAO_VISAO, PASTA_WORKSPACE,
+                    PADRAO_COMANDO, PADRAO_ME_CHAME, PADRAO_QUEM_SOU, PADRAO_RENOMEAR, PADRAO_SAIDA, PADRAO_VISAO, PASTA_WORKSPACE,
                     TEMPO_PEDIDO_NOME, MOSTRAR_TEMPOS, normalizar)
 from ferramentas import (AbrirPrograma, AbrirSite, CriarArquivo, CriarScript, Locais, Permissoes,
                          PesquisarWeb, RoteadorFerramentas)
@@ -15,7 +15,7 @@ from reconhecimento import BancoPessoas, PedidoCadastro, Pessoa, ReconhecedorFac
 from vigia import VigiaFacial
 from voz import Boca, Ouvidos
 
-COR_DONO, COR_PESSOA, COR_VISITANTE, COR_NINGUEM = "#3dff9a", "#00d4ff", "#ffb020", "#8a94a6"
+COR_DONO, COR_PESSOA, COR_VISITANTE, COR_NINGUEM = "#b9a6ff", "#8fd3ff", "#ff8fd1", "#7d86a8"
 
 
 class Assistente:
@@ -212,6 +212,9 @@ class Assistente:
                 self._dizer("Não estou reconhecendo ninguém na câmera agora.")
             return
 
+        if self._renomear_usuario(texto, norm):
+            return
+
         achado = self.ferramentas.identificar(texto)
         if achado:
             self._usar_ferramenta(texto, *achado)
@@ -259,6 +262,29 @@ class Assistente:
             self.janela.escrever("sistema", resultado.exibir)
         self.cerebro.memoria.registrar(texto, resultado.fala)   # para ela lembrar do que fez
         self._dizer(resultado.fala)
+
+    def _renomear_usuario(self, texto: str, norm: str) -> bool:
+        """'Mude meu nome para Ana' / 'me chame de Ana'. Devolve True se o pedido era esse."""
+        achou = PADRAO_RENOMEAR.search(norm) or PADRAO_ME_CHAME.search(norm)
+        if not achou:
+            return False
+        if self.usuario is None:
+            self._dizer("Não sei quem você é no momento, então não consigo mudar o seu nome.")
+            return True
+        if achou.group(1) is None:
+            self._dizer("Qual nome você quer usar? Diga, por exemplo: mude meu nome para Tiago.")
+            return True
+        base = texto.strip()
+        trecho = (base if len(base) == len(norm) else norm)[achou.start(1):].strip(" .,!?")
+        novo = extrair_nome(trecho)
+        if novo is None:
+            self._dizer("Não entendi o novo nome. Pode repetir?")
+            return True
+        pessoa = self.banco.renomear(self.usuario.id, novo)
+        self.vigia.atualizar(pessoa)
+        self._definir_usuario(pessoa)
+        self._dizer(f"Pronto! A partir de agora vou te chamar de {novo}.")
+        return True
 
     def _esquecer_usuario(self):
         if self.usuario is None:

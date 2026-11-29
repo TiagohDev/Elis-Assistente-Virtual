@@ -52,12 +52,20 @@ TEMPO_PEDIDO_NOME = 60     # segundos esperando a pessoa dizer o nome antes de c
 
 PADRAO_ESQUECER = re.compile(r"\b(esqueca|apague|apaga|exclua|remova)\b.*\b(rosto|cadastro|dados)\b")
 PADRAO_QUEM_SOU = re.compile(r"\bquem sou eu\b")
+# "mude meu nome para Ana" / "renomeie meu nome de usuário para Ana" (grupo 1 = novo nome, pode faltar)
+PADRAO_RENOMEAR = re.compile(
+    r"\b(?:renome\w+|mude|muda|mudar|troque|troca|trocar|altere|altera|alterar|atualize|atualiza)\b"
+    r".*\bmeu (?:nome|usuario)\b(?!\s+de\s+(?:arquivo|pasta))(?:.*?\b(?:para|pra|como)\s+(.+))?$")
+PADRAO_ME_CHAME = re.compile(r"\bme (?:chame|chama|chamar)\s+(?:de|por)\s+(.+)$")
 
-# --- Visual (tema JARVIS) ----------------------------------------------------
-COR_FUNDO = "#050b14"
-COR_PAINEL = "#0a1626"
-COR_TEXTO = "#cfefff"
-COR_DESTAQUE = "#00d4ff"
+# --- Visual (holograma azul-marinho e roxo) ------------------------------------
+FPS_HOLOGRAMA = 20                # menos = mais leve para o processador; mais = mais fluido
+COR_FUNDO = "#050816"             # azul-marinho quase preto
+COR_PAINEL = "#0b1024"
+COR_TEXTO = "#e6e8f5"
+COR_DESTAQUE = "#7b82ff"          # azul-violeta (detalhes da interface)
+COR_DISCRETA = "#7d86a8"
+COR_LINHA = "#1a2142"
 
 
 def normalizar(texto: str) -> str:

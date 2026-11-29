@@ -112,6 +112,16 @@ class BancoPessoas:
             self._recarregar()
             return Pessoa(pid, nome, dono)
 
+    def renomear(self, pessoa_id: int, novo_nome: str) -> Pessoa:
+        with self._lock:
+            linha = self._con.execute("SELECT dono FROM pessoas WHERE id = ?", (pessoa_id,)).fetchone()
+            if linha is None:
+                raise ValueError("pessoa não encontrada")
+            self._con.execute("UPDATE pessoas SET nome = ? WHERE id = ?", (novo_nome, pessoa_id))
+            self._con.commit()
+            self._recarregar()
+            return Pessoa(pessoa_id, novo_nome, bool(linha[0]))
+
     def remover(self, pessoa_id: int):
         with self._lock:
             linha = self._con.execute("SELECT foto FROM pessoas WHERE id = ?", (pessoa_id,)).fetchone()
