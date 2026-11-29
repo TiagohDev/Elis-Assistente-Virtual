@@ -1,0 +1,8 @@
+opencv-python
+ollama
+faster-whisper
+pyttsx3
+numpy
+sounddevice
+psutil
+ddgs

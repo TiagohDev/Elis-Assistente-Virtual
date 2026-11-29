@@ -7,7 +7,11 @@ from pathlib import Path
 MODELO_CEREBRO = "llama3.1"
 MODELO_VISAO = "llava"
 MODELO_WHISPER = "small"          # tiny | base | small (maior = mais preciso e mais lento)
+# Dica de velocidade: "base" transcreve bem mais rápido que "small", com um pouco menos de precisão.
 IDIOMA = "pt"
+
+# --- Diagnóstico ---------------------------------------------------------------
+MOSTRAR_TEMPOS = True             # mostra no chat quanto cada etapa demorou
 
 # --- Hardware ----------------------------------------------------------------
 INDICE_CAMERA = 0
@@ -34,6 +38,7 @@ PADRAO_SAIDA = re.compile(r"\b(tchau|encerrar|desligar|sair|ate logo)\b")
 # --- Reconhecimento facial -----------------------------------------------------
 PASTA_DADOS = Path(__file__).resolve().parent / "dados"   # banco, fotos e modelos
 LIMIAR_FACE = 0.363        # similaridade mínima (cosseno) para considerar a mesma pessoa
+PASTA_WORKSPACE = Path(__file__).resolve().parent / "workspace"   # onde os scripts criados são salvos
 TEMPO_PEDIDO_NOME = 60     # segundos esperando a pessoa dizer o nome antes de cancelar
 
 PADRAO_ESQUECER = re.compile(r"\b(esqueca|apague|apaga|exclua|remova)\b.*\b(rosto|cadastro|dados)\b")

@@ -6,7 +6,10 @@ import time
 from camera import Camera
 from cerebro import Cerebro, Memoria, ProvedorOllama
 from config import (CAMERA_INICIAL_LIGADA, MICROFONE_INICIAL_LIGADO, PADRAO_ESQUECER,
-                    PADRAO_QUEM_SOU, PADRAO_SAIDA, PADRAO_VISAO, TEMPO_PEDIDO_NOME, normalizar)
+                    PADRAO_QUEM_SOU, PADRAO_SAIDA, PADRAO_VISAO, PASTA_WORKSPACE,
+                    TEMPO_PEDIDO_NOME, MOSTRAR_TEMPOS, normalizar)
+from ferramentas import (AbrirPrograma, AbrirSite, CriarArquivo, CriarScript, Locais, Permissoes,
+                         PesquisarWeb, RoteadorFerramentas)
 from interface import JanelaPrincipal
 from reconhecimento import BancoPessoas, PedidoCadastro, Pessoa, ReconhecedorFacial, extrair_nome
 from vigia import VigiaFacial
@@ -39,7 +42,23 @@ class Assistente:
         self.ouvidos = Ouvidos(status_cb=self.janela.definir_status)
         self.boca = Boca()
 
+        # A ordem importa: "crie um script que abre o chrome" deve cair em CriarScript, não em AbrirPrograma;
+        # AbrirSite vem depois de AbrirPrograma e antes de PesquisarWeb ("pesquise X no youtube").
+        locais = Locais(PASTA_WORKSPACE)
+        self.ferramentas = RoteadorFerramentas([
+            CriarScript(self.cerebro, locais),
+            CriarArquivo(locais),
+            AbrirPrograma(),
+            AbrirSite(),
+            PesquisarWeb(self.cerebro),
+        ])
+        self.permissoes = Permissoes()
+
         self.banco = BancoPessoas()
+        if self.banco.recuperado_de:
+            self.janela.escrever(
+                "sistema", "O banco de pessoas estava corrompido. Criei um novo e guardei o antigo como "
+                f"{self.banco.recuperado_de.name}. Será preciso cadastrar o dono de novo.")
         self.vigia = VigiaFacial(self.camera, ReconhecedorFacial(self.banco), self.banco,
                                  self._ao_evento_facial, self.janela.definir_status)
 
@@ -193,7 +212,13 @@ class Assistente:
                 self._dizer("Não estou reconhecendo ninguém na câmera agora.")
             return
 
+        achado = self.ferramentas.identificar(texto)
+        if achado:
+            self._usar_ferramenta(texto, *achado)
+            return
+
         self.janela.definir_estado("pensando")
+        inicio = time.perf_counter()
         if PADRAO_VISAO.search(norm):
             if not self.camera.ligada:
                 resposta = "A câmera está desligada. Ligue-a no botão ao lado e peça de novo."
@@ -201,7 +226,34 @@ class Assistente:
                 resposta = self.cerebro.ver(texto, self.camera.frame_jpg())
         else:
             resposta = self.cerebro.responder(texto)
+        self._mostrar_tempos(time.perf_counter() - inicio)
         self._dizer(resposta)
+
+    def _mostrar_tempos(self, segundos_modelo: float):
+        """Diagnóstico: mostra no chat onde o tempo da resposta foi gasto."""
+        if not MOSTRAR_TEMPOS:
+            return
+        partes = []
+        if self.ouvidos.ultimo_stt is not None:
+            partes.append(f"transcrição {self.ouvidos.ultimo_stt:.1f}s")
+            self.ouvidos.ultimo_stt = None
+        partes.append(f"modelo/ferramenta {segundos_modelo:.1f}s")
+        self.janela.escrever("sistema", "[tempos] " + " | ".join(partes))
+
+    def _usar_ferramenta(self, texto: str, ferramenta, args: dict):
+        recusa = self.permissoes.verificar(ferramenta, self.usuario)
+        if recusa:
+            self.janela.escrever("sistema", f"ACESSO NEGADO: '{ferramenta.nome}' é exclusivo do dono.")
+            self._dizer(recusa)
+            return
+        self.janela.definir_estado("pensando")
+        inicio = time.perf_counter()
+        resultado = ferramenta.executar(args)
+        self._mostrar_tempos(time.perf_counter() - inicio)
+        if resultado.exibir:
+            self.janela.escrever("sistema", resultado.exibir)
+        self.cerebro.memoria.registrar(texto, resultado.fala)   # para ela lembrar do que fez
+        self._dizer(resultado.fala)
 
     def _esquecer_usuario(self):
         if self.usuario is None:

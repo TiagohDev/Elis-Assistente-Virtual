@@ -1,4 +1,5 @@
 """Sentidos de áudio da Elis: Ouvidos (STT) e Boca (TTS), ambos locais."""
+import time
 from collections import deque
 
 from config import IDIOMA, LIMIAR_VOZ_MINIMO, MODELO_WHISPER
@@ -14,6 +15,7 @@ class Ouvidos:
     FRASE_MAXIMA = 200      # ~20 s
 
     def __init__(self, status_cb=None):
+        self.ultimo_stt: float | None = None   # segundos gastos na última transcrição
         self._modelo = None
         self._status = status_cb or (lambda texto: None)
 
@@ -63,8 +65,11 @@ class Ouvidos:
                     break
 
         audio = np.concatenate(gravado).flatten().astype(np.float32) / 32768.0
+        inicio = time.perf_counter()
         segmentos, _ = self._modelo.transcribe(audio, language=IDIOMA, vad_filter=True, beam_size=1)
-        return " ".join(s.text.strip() for s in segmentos).strip()
+        texto = " ".join(s.text.strip() for s in segmentos).strip()   # o gerador só roda aqui
+        self.ultimo_stt = time.perf_counter() - inicio
+        return texto
 
     @staticmethod
     def _nivel(bloco, np) -> float:

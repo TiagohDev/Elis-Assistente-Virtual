@@ -45,22 +45,42 @@ class BancoPessoas:
         self._pasta = Path(pasta)
         (self._pasta / "rostos").mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
-        self._con = sqlite3.connect(self._pasta / "pessoas.db", check_same_thread=False)
-        self._con.execute("PRAGMA foreign_keys=ON")
-        self._con.executescript("""
-            CREATE TABLE IF NOT EXISTS pessoas(
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                nome TEXT NOT NULL,
-                dono INTEGER NOT NULL DEFAULT 0,
-                foto TEXT,
-                criado_em TEXT DEFAULT CURRENT_TIMESTAMP);
-            CREATE TABLE IF NOT EXISTS vetores(
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                pessoa_id INTEGER NOT NULL REFERENCES pessoas(id) ON DELETE CASCADE,
-                vetor BLOB NOT NULL);
-        """)
+        self.recuperado_de: Path | None = None   # preenchido se o banco estava corrompido
+        caminho = self._pasta / "pessoas.db"
+        try:
+            self._con = self._abrir(caminho)
+        except sqlite3.DatabaseError:
+            # Arquivo inválido: guarda uma cópia com outro nome e começa um banco novo
+            backup = caminho.with_name(f"pessoas_corrompido_{time.strftime('%Y%m%d_%H%M%S')}.db")
+            caminho.replace(backup)
+            self.recuperado_de = backup
+            self._con = self._abrir(caminho)
         self._cache: list[tuple[Pessoa, np.ndarray]] = []
         self._recarregar()
+
+    ESQUEMA = """
+        CREATE TABLE IF NOT EXISTS pessoas(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            nome TEXT NOT NULL,
+            dono INTEGER NOT NULL DEFAULT 0,
+            foto TEXT,
+            criado_em TEXT DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS vetores(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            pessoa_id INTEGER NOT NULL REFERENCES pessoas(id) ON DELETE CASCADE,
+            vetor BLOB NOT NULL);
+    """
+
+    @classmethod
+    def _abrir(cls, caminho: Path) -> sqlite3.Connection:
+        con = sqlite3.connect(caminho, check_same_thread=False)
+        try:
+            con.execute("PRAGMA foreign_keys=ON")
+            con.executescript(cls.ESQUEMA)
+        except sqlite3.DatabaseError:
+            con.close()   # libera o arquivo (no Windows, senão não dá para renomear)
+            raise
+        return con
 
     def _recarregar(self):
         linhas = self._con.execute(
