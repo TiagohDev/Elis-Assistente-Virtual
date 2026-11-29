@@ -125,7 +125,10 @@ class JanelaPrincipal(tk.Tk):
         self.lbl_estado.pack()
         self.lbl_status = tk.Label(esquerda, text="Iniciando...", bg=COR_FUNDO, fg="#6f8ca3",
                                    font=("Consolas", 9), wraplength=270)
-        self.lbl_status.pack(pady=(0, 6))
+        self.lbl_status.pack()
+        self.lbl_pessoa = tk.Label(esquerda, text="USUÁRIO: NINGUÉM NA CÂMERA", bg=COR_FUNDO,
+                                   fg="#8a94a6", font=("Consolas", 10, "bold"), wraplength=270)
+        self.lbl_pessoa.pack(pady=(2, 6))
 
         estilo = ttk.Style(self)
         estilo.theme_use("clam")
@@ -221,6 +224,9 @@ class JanelaPrincipal(tk.Tk):
 
     def definir_status(self, texto: str):
         self._fila_ui.put(lambda: self.lbl_status.config(text=texto))
+
+    def definir_pessoa(self, texto: str, cor: str = "#8a94a6"):
+        self._fila_ui.put(lambda: self.lbl_pessoa.config(text=texto, fg=cor))
 
     def sincronizar_botoes(self, mic: bool, camera: bool):
         self._fila_ui.put(lambda: (self._pintar(self.btn_mic, "MICROFONE", mic),

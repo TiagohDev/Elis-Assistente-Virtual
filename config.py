@@ -1,6 +1,7 @@
 """Configurações centrais da Elis. Ajuste aqui sem mexer no resto do código."""
 import re
 import unicodedata
+from pathlib import Path
 
 # --- Modelos -----------------------------------------------------------------
 MODELO_CEREBRO = "llama3.1"
@@ -10,7 +11,7 @@ IDIOMA = "pt"
 
 # --- Hardware ----------------------------------------------------------------
 INDICE_CAMERA = 0
-CAMERA_INICIAL_LIGADA = False
+CAMERA_INICIAL_LIGADA = True      # o reconhecimento facial precisa da câmera ligada
 MICROFONE_INICIAL_LIGADO = True
 LIMIAR_VOZ_MINIMO = 300           # sensibilidade do microfone (menor = mais sensível)
 
@@ -29,6 +30,14 @@ PADRAO_VISAO = re.compile(
     r"|o que (voce )?(esta )?(vendo|ve)\b|o que e isso|na sua frente|na camera"
 )
 PADRAO_SAIDA = re.compile(r"\b(tchau|encerrar|desligar|sair|ate logo)\b")
+
+# --- Reconhecimento facial -----------------------------------------------------
+PASTA_DADOS = Path(__file__).resolve().parent / "dados"   # banco, fotos e modelos
+LIMIAR_FACE = 0.363        # similaridade mínima (cosseno) para considerar a mesma pessoa
+TEMPO_PEDIDO_NOME = 60     # segundos esperando a pessoa dizer o nome antes de cancelar
+
+PADRAO_ESQUECER = re.compile(r"\b(esqueca|apague|apaga|exclua|remova)\b.*\b(rosto|cadastro|dados)\b")
+PADRAO_QUEM_SOU = re.compile(r"\bquem sou eu\b")
 
 # --- Visual (tema JARVIS) ----------------------------------------------------
 COR_FUNDO = "#050b14"

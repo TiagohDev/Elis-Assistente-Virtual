@@ -5,20 +5,27 @@ import time
 
 from camera import Camera
 from cerebro import Cerebro, Memoria, ProvedorOllama
-from config import (CAMERA_INICIAL_LIGADA, MICROFONE_INICIAL_LIGADO, PADRAO_SAIDA,
-                    PADRAO_VISAO, normalizar)
+from config import (CAMERA_INICIAL_LIGADA, MICROFONE_INICIAL_LIGADO, PADRAO_ESQUECER,
+                    PADRAO_QUEM_SOU, PADRAO_SAIDA, PADRAO_VISAO, TEMPO_PEDIDO_NOME, normalizar)
 from interface import JanelaPrincipal
+from reconhecimento import BancoPessoas, PedidoCadastro, Pessoa, ReconhecedorFacial, extrair_nome
+from vigia import VigiaFacial
 from voz import Boca, Ouvidos
+
+COR_DONO, COR_PESSOA, COR_VISITANTE, COR_NINGUEM = "#3dff9a", "#00d4ff", "#ffb020", "#8a94a6"
 
 
 class Assistente:
-    """Orquestra os sentidos (voz, câmera), o cérebro e a janela."""
+    """Orquestra os sentidos (voz, câmera, rosto), o cérebro e a janela."""
 
     def __init__(self):
         self.ativo = True
         self.mic_ligado = MICROFONE_INICIAL_LIGADO
-        self.fila = queue.Queue()
+        self.fila = queue.Queue()          # itens: ("usuario", texto) ou ("facial", tipo, dado)
         self.ocupada = threading.Event()   # True enquanto a Elis pensa ou fala
+
+        self.usuario: Pessoa | None = None           # quem está na frente da câmera
+        self.pedido: PedidoCadastro | None = None    # rosto novo aguardando o nome
 
         self.janela = JanelaPrincipal(
             ao_enviar=lambda t: self.receber_texto(t),
@@ -31,6 +38,10 @@ class Assistente:
         self.cerebro = Cerebro(ProvedorOllama(), Memoria())
         self.ouvidos = Ouvidos(status_cb=self.janela.definir_status)
         self.boca = Boca()
+
+        self.banco = BancoPessoas()
+        self.vigia = VigiaFacial(self.camera, ReconhecedorFacial(self.banco), self.banco,
+                                 self._ao_evento_facial, self.janela.definir_status)
 
     # ------------------------------ controles ------------------------------
     def alternar_mic(self) -> bool:
@@ -50,14 +61,24 @@ class Assistente:
 
     def encerrar(self):
         self.ativo = False
+        self.vigia.parar()
         self.camera.desligar()
         self.janela.fechar_seguro()
 
-    # ------------------------------ entrada de texto ------------------------------
+    # ------------------------------ entradas ------------------------------
     def receber_texto(self, texto: str):
         self.janela.escrever("voce", texto)
         self.ocupada.set()  # pausa o microfone imediatamente
-        self.fila.put(texto)
+        self.fila.put(("usuario", texto))
+
+    def _ao_evento_facial(self, tipo: str, dado):
+        """Chamado pela thread do vigia; só repassa o evento para a fila."""
+        if tipo == "erro":
+            self.janela.escrever("sistema", f"Reconhecimento facial indisponível: {dado}")
+            self.janela.definir_status("Reconhecimento facial indisponível")
+            return
+        self.ocupada.set()
+        self.fila.put(("facial", tipo, dado))
 
     # ------------------------------ threads ------------------------------
     def _loop_voz(self):
@@ -81,11 +102,15 @@ class Assistente:
     def _loop_processamento(self):
         while self.ativo:
             try:
-                texto = self.fila.get(timeout=0.3)
+                item = self.fila.get(timeout=0.3)
             except queue.Empty:
+                self._verificar_tempo_do_pedido()
                 continue
             try:
-                self._tratar(texto)
+                if item[0] == "usuario":
+                    self._tratar(item[1])
+                else:
+                    self._tratar_facial(item[1], item[2])
             except Exception as erro:
                 self.janela.escrever("sistema", f"Erro: {erro}")
             finally:
@@ -93,13 +118,79 @@ class Assistente:
                     self.ocupada.clear()
                     self.janela.definir_estado("repouso")
 
-    # ------------------------------ roteamento ------------------------------
+    def _verificar_tempo_do_pedido(self):
+        if self.pedido and time.time() - self.pedido.criado > TEMPO_PEDIDO_NOME:
+            self.pedido = None
+            self.vigia.concluir_pedido(None)
+            self.janela.escrever("sistema", "Cadastro cancelado: ninguém disse o nome a tempo.")
+
+    # ------------------------------ eventos do rosto ------------------------------
+    def _definir_usuario(self, pessoa: Pessoa | None):
+        self.usuario = pessoa
+        self.cerebro.memoria.usuario = pessoa.nome if pessoa else None
+        if pessoa is None:
+            self.janela.definir_pessoa("USUÁRIO: NINGUÉM NA CÂMERA", COR_NINGUEM)
+        elif pessoa.dono:
+            self.janela.definir_pessoa(f"USUÁRIO: {pessoa.nome} (DONO)", COR_DONO)
+        else:
+            self.janela.definir_pessoa(f"USUÁRIO: {pessoa.nome}", COR_PESSOA)
+
+    def _tratar_facial(self, tipo: str, dado):
+        if tipo == "conhecido":
+            pessoa, saudar = dado
+            self.pedido = None
+            self._definir_usuario(pessoa)
+            if saudar:
+                self._dizer(f"Olá, {pessoa.nome}! " +
+                            ("Bem-vindo de volta." if pessoa.dono else "Em que posso ajudar?"))
+        elif tipo == "desconhecido":
+            self.pedido = dado
+            self._definir_usuario(None)
+            self.janela.definir_pessoa("USUÁRIO: VISITANTE", COR_VISITANTE)
+            if dado.dono:
+                self._dizer("Olá! Eu sou a Elis e ainda não tenho um dono cadastrado. Qual é o seu nome?")
+            else:
+                self._dizer("Olá! Ainda não conheço você. Qual é o seu nome?")
+        elif tipo == "ausente":
+            self._definir_usuario(None)
+
+    def _concluir_cadastro(self, texto: str):
+        nome = extrair_nome(texto)
+        if nome is None:
+            self._dizer("Não entendi o seu nome. Pode repetir?")
+            return
+        pedido = self.pedido
+        pessoa = self.banco.cadastrar(nome, pedido.dono, pedido.vetores, pedido.foto)
+        self.pedido = None
+        self.vigia.concluir_pedido(pessoa)
+        self._definir_usuario(pessoa)
+        if pessoa.dono:
+            self._dizer(f"Prazer, {nome}! A partir de agora você é o meu dono.")
+        else:
+            self._dizer(f"Prazer, {nome}! Vou me lembrar de você.")
+
+    # ------------------------------ roteamento do texto ------------------------------
     def _tratar(self, texto: str):
         norm = normalizar(texto)
 
         if PADRAO_SAIDA.search(norm):
             self._dizer("Até logo!")
             self.encerrar()
+            return
+
+        if self.pedido is not None:          # a próxima frase é a resposta "qual é o seu nome?"
+            self._concluir_cadastro(texto)
+            return
+
+        if PADRAO_ESQUECER.search(norm):
+            self._esquecer_usuario()
+            return
+
+        if PADRAO_QUEM_SOU.search(norm):
+            if self.usuario:
+                self._dizer(f"Você é {self.usuario.nome}" + (", meu dono." if self.usuario.dono else "."))
+            else:
+                self._dizer("Não estou reconhecendo ninguém na câmera agora.")
             return
 
         self.janela.definir_estado("pensando")
@@ -111,6 +202,16 @@ class Assistente:
         else:
             resposta = self.cerebro.responder(texto)
         self._dizer(resposta)
+
+    def _esquecer_usuario(self):
+        if self.usuario is None:
+            self._dizer("Não sei quem você é no momento, então não tenho o que apagar.")
+            return
+        pessoa = self.usuario
+        self.banco.remover(pessoa.id)
+        self.vigia.esquecer(pessoa)
+        self._definir_usuario(None)
+        self._dizer("Pronto, apaguei o seu rosto e o seu cadastro.")
 
     def _dizer(self, texto: str):
         self.janela.escrever("elis", texto)
@@ -130,6 +231,7 @@ class Assistente:
             self.janela.definir_status("Ollama indisponível")
             self.janela.escrever("sistema", "Não consegui falar com o Ollama. Abra o aplicativo e reinicie a Elis.")
 
+        self.vigia.iniciar()
         threading.Thread(target=self._loop_voz, daemon=True).start()
         threading.Thread(target=self._loop_processamento, daemon=True).start()
         self.janela.mainloop()

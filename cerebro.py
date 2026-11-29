@@ -48,14 +48,18 @@ class Memoria:
 
     def __init__(self, max_turnos: int = MAX_TURNOS_MEMORIA):
         self._historico = deque(maxlen=max_turnos * 2)
+        self.usuario: str | None = None   # nome de quem está na frente da câmera
 
     def registrar(self, usuario: str, elis: str):
         self._historico.append({"role": "user", "content": usuario})
         self._historico.append({"role": "assistant", "content": elis})
 
     def montar(self, nova_fala: str) -> list[dict]:
+        sistema = PROMPT_SISTEMA
+        if self.usuario:
+            sistema += f" O usuário com quem você fala agora se chama {self.usuario}."
         return (
-            [{"role": "system", "content": PROMPT_SISTEMA}]
+            [{"role": "system", "content": sistema}]
             + list(self._historico)
             + [{"role": "user", "content": nova_fala}]
         )
