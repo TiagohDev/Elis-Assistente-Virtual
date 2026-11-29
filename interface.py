@@ -372,6 +372,7 @@ class JanelaPrincipal(tk.Tk):
         self._monitor = MonitorSistema()
         self._imagem_preview = None
         self._preview_visivel = False
+        self._tag_stream = None               # remetente da mensagem que está sendo escrita aos pedaços
 
         self._montar()
         self.protocol("WM_DELETE_WINDOW", ao_fechar)
@@ -496,6 +497,16 @@ class JanelaPrincipal(tk.Tk):
     def escrever(self, remetente: str, texto: str):
         self._fila_ui.put(lambda: self._inserir(remetente, texto))
 
+    def iniciar_mensagem(self, remetente: str):
+        """Abre uma mensagem no chat que vai receber texto aos pedaços (streaming)."""
+        self._fila_ui.put(lambda: self._abrir_stream(remetente))
+
+    def acrescentar_mensagem(self, texto: str):
+        self._fila_ui.put(lambda: self._anexar_stream(texto))
+
+    def fechar_mensagem(self):
+        self._fila_ui.put(self._fechar_stream)
+
     def definir_estado(self, estado: str):
         self._fila_ui.put(lambda: self.holograma.definir_estado(estado))
 
@@ -523,6 +534,30 @@ class JanelaPrincipal(tk.Tk):
             self.chat.insert("end", f"{texto}\n\n", remetente)
         self.chat.config(state="disabled")
         self.chat.see("end")
+
+    def _abrir_stream(self, remetente):
+        nome = "VOCÊ" if remetente == "voce" else "ELIS"
+        self._tag_stream = remetente
+        self.chat.config(state="normal")
+        self.chat.insert("end", f"{nome}\n", ("cab", f"{remetente}_cab"))
+        self.chat.config(state="disabled")
+
+    def _anexar_stream(self, texto):
+        if self._tag_stream is None:
+            return
+        self.chat.config(state="normal")
+        self.chat.insert("end", texto, self._tag_stream)
+        self.chat.config(state="disabled")
+        self.chat.see("end")
+
+    def _fechar_stream(self):
+        if self._tag_stream is None:
+            return
+        self.chat.config(state="normal")
+        self.chat.insert("end", "\n\n", self._tag_stream)
+        self.chat.config(state="disabled")
+        self.chat.see("end")
+        self._tag_stream = None
 
     def _drenar_fila(self):
         try:

@@ -14,6 +14,10 @@ WHISPER_BEAM = 3                  # 1 = mais rápido; 5 = mais preciso (e mais l
 # no silêncio, apague o texto (deixe ""):
 PROMPT_INICIAL_WHISPER = "Elis, abra o YouTube. Abrir o Spotify. Abra o Chrome. Pesquise na internet. Crie um arquivo. Desligar."
 
+# --- Voz (Piper: voz neural local) ---------------------------------------------
+VOZ_PIPER = "pt_BR-faber-medium"  # outras em pt_BR: cadu, jeff, edresson (confira: python -m piper.download_voices)
+VOZ_VELOCIDADE = 1.0              # 1.0 = normal; acima de 1 fala mais devagar, abaixo fala mais rápido
+
 # --- Diagnóstico ---------------------------------------------------------------
 MOSTRAR_TEMPOS = True             # mostra no chat quanto cada etapa demorou
 

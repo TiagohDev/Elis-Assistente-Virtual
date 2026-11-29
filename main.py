@@ -13,7 +13,7 @@ from ferramentas import (AbrirPrograma, AbrirSite, CriarArquivo, CriarScript, Lo
 from interface import JanelaPrincipal
 from reconhecimento import BancoPessoas, PedidoCadastro, Pessoa, ReconhecedorFacial, extrair_nome
 from vigia import VigiaFacial
-from voz import Boca, Ouvidos
+from voz import Boca, Ouvidos, SeparadorFrases
 
 COR_DONO, COR_PESSOA, COR_VISITANTE, COR_NINGUEM = "#b9a6ff", "#8fd3ff", "#ff8fd1", "#7d86a8"
 
@@ -40,7 +40,7 @@ class Assistente:
         self.janela.fonte_frame = self.camera.ultimo_frame
         self.cerebro = Cerebro(ProvedorOllama(), Memoria())
         self.ouvidos = Ouvidos(status_cb=self.janela.definir_status)
-        self.boca = Boca()
+        self.boca = Boca(status_cb=self.janela.definir_status)
 
         # A ordem importa: "crie um script que abre o chrome" deve cair em CriarScript, não em AbrirPrograma;
         # AbrirSite vem depois de AbrirPrograma e antes de PesquisarWeb ("pesquise X no youtube").
@@ -226,18 +226,51 @@ class Assistente:
             return
 
         self.janela.definir_estado("pensando")
-        inicio = time.perf_counter()
         if PADRAO_VISAO.search(norm):
             if not self.camera.ligada:
-                resposta = "A câmera está desligada. Ligue-a no botão ao lado e peça de novo."
-            else:
-                resposta = self.cerebro.ver(texto, self.camera.frame_jpg())
+                self._dizer("A câmera está desligada. Ligue-a no botão ao lado e peça de novo.")
+                return
+            imagem = self.camera.frame_jpg()
+            if imagem is None:
+                self._dizer("Não consegui capturar a imagem da câmera.")
+                return
+            self._falar_em_streaming(self.cerebro.ver_stream(texto, imagem))
         else:
-            resposta = self.cerebro.responder(texto)
-        self._mostrar_tempos(time.perf_counter() - inicio)
-        self._dizer(resposta)
+            self._falar_em_streaming(self.cerebro.responder_stream(texto))
 
-    def _mostrar_tempos(self, segundos_modelo: float):
+    def _falar_em_streaming(self, pedacos) -> str:
+        """Mostra o texto no chat conforme o modelo escreve e fala cada frase assim que ela fica pronta."""
+        separador = SeparadorFrases()
+        partes, inicio = [], time.perf_counter()
+        primeira_frase = tempo_total = None
+        try:
+            self.janela.iniciar_mensagem("elis")
+            try:
+                for pedaco in pedacos:
+                    partes.append(pedaco)
+                    self.janela.acrescentar_mensagem(pedaco)
+                    for frase in separador.alimentar(pedaco):
+                        if primeira_frase is None:
+                            primeira_frase = time.perf_counter() - inicio
+                            self.janela.definir_estado("falando")
+                        self.boca.enfileirar(frase)
+                resto = separador.resto()
+                if resto:
+                    if primeira_frase is None:
+                        primeira_frase = time.perf_counter() - inicio
+                        self.janela.definir_estado("falando")
+                    self.boca.enfileirar(resto)
+                tempo_total = time.perf_counter() - inicio
+            finally:
+                self.janela.fechar_mensagem()
+            if tempo_total is not None:
+                self._mostrar_tempos(tempo_total, primeira_frase, "resposta completa")
+        finally:
+            self.boca.esperar()          # só libera o microfone depois que ela terminar de falar
+        return "".join(partes).strip()
+
+    def _mostrar_tempos(self, segundos: float, primeira_frase: float | None = None,
+                        rotulo: str = "modelo/ferramenta"):
         """Diagnóstico: mostra no chat onde o tempo da resposta foi gasto."""
         if not MOSTRAR_TEMPOS:
             return
@@ -245,7 +278,9 @@ class Assistente:
         if self.ouvidos.ultimo_stt is not None:
             partes.append(f"transcrição {self.ouvidos.ultimo_stt:.1f}s")
             self.ouvidos.ultimo_stt = None
-        partes.append(f"modelo/ferramenta {segundos_modelo:.1f}s")
+        if primeira_frase is not None:
+            partes.append(f"1ª frase {primeira_frase:.1f}s")
+        partes.append(f"{rotulo} {segundos:.1f}s")
         self.janela.escrever("sistema", "[tempos] " + " | ".join(partes))
 
     def _usar_ferramenta(self, texto: str, ferramenta, args: dict):
