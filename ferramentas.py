@@ -41,7 +41,8 @@ class Ferramenta(ABC):
     def executar(self, args: dict) -> Resultado: ...
 
 
-_PREFIXO = r"^(?:elis\W*)?(?:por favor\W*)?(?:voce )?(?:pode |poderia |consegue )?"
+# Aceita até 4 palavras antes do verbo ("elis, por favor, pode abrir...") e ignora perguntas ("como abrir...")
+_PREFIXO = r"^(?!como\b|por que\b|porque\b|o que\b|quando\b|qual\b|quem\b)(?:\w+\W+){0,4}?"
 
 
 class Locais:
@@ -98,7 +99,7 @@ class AbrirPrograma(Ferramenta):
     """Abre apenas programas de uma lista autorizada."""
 
     nome = "abrir programa"
-    PADRAO = re.compile(_PREFIXO + r"(?:abra|abre|abrir|execute|executar|inicie|iniciar|rode|rodar)\s+(.+)$")
+    PADRAO = re.compile(_PREFIXO + r"(?:abr\w*|execut\w+|inici\w+|rode|rodar)\s+(.+)$")
     # nome -> (apelidos, alvo passado ao comando "start" do Windows)
     PROGRAMAS = {
         "spotify": (("spotify",), "spotify:"),
@@ -118,13 +119,16 @@ class AbrirPrograma(Ferramenta):
         achou = self.PADRAO.match(norm)
         if not achou:
             return None
-        resto, melhor, tamanho = achou.group(1), None, 0
+        resto, melhor, alias_melhor = achou.group(1), None, ""
         if re.search(r"\bspotify\b", resto) and re.search(r"\b(web|site|navegador|online|player)\b", resto):
             return None   # "spotify web" / "spotify no navegador" é um site: quem trata é o AbrirSite
         for nome, (apelidos, _) in self.PROGRAMAS.items():
             for apelido in apelidos:
-                if re.search(rf"\b{re.escape(apelido)}\b", resto) and len(apelido) > tamanho:
-                    melhor, tamanho = nome, len(apelido)
+                if re.search(rf"\b{re.escape(apelido)}\b", resto) and len(apelido) > len(alias_melhor):
+                    melhor, alias_melhor = nome, apelido
+        site = AbrirSite.achar_site(resto)
+        if site and site[2] not in alias_melhor:
+            return None   # pedido cita um site ("youtube no chrome"): quem trata é o AbrirSite
         return {"programa": melhor} if melhor else None   # sem programa conhecido: segue para AbrirSite
 
     def _iniciar(self, alvo: str):
@@ -160,43 +164,66 @@ class AbrirSite(Ferramenta):
         "netflix": (("netflix",), "https://www.netflix.com"),
         "wikipedia": (("wikipedia",), "https://pt.wikipedia.org"),
     }
-    ABRIR = re.compile(_PREFIXO + r"(?:abra|abre|abrir|acesse|acessar|entre|va)\s+"
+    ABRIR = re.compile(_PREFIXO + r"(?:abr\w*|acess\w+|entre|va)\s+"
                        r"(?:(?:para|no|na|ao|em|o|a|site|pagina|do|da)\s+)*(.+)$")
     BUSCA_YOUTUBE = re.compile(_PREFIXO + r"(?:pesquise|pesquisa|pesquisar|busque|buscar|procure|procurar|"
                                r"toque|coloque)\s+(.+?)\s+no\s+youtube$")
     DOMINIO = re.compile(r"\b((?:[a-z0-9-]+\.)+(?:com|org|net|gov|edu|br|io|dev|app|ai)(?:\.[a-z]{2})?)\b")
+
+    NAVEGADORES = {"chrome": ("chrome", "Chrome"), "edge": ("msedge", "Edge"), "firefox": ("firefox", "Firefox")}
+
+    @classmethod
+    def achar_site(cls, texto: str):
+        """Procura um site conhecido (ou um endereço) no texto. Devolve (nome, url, trecho achado) ou None."""
+        melhor, tamanho = None, 0
+        for nome, (apelidos, url) in cls.SITES.items():
+            for apelido in apelidos:
+                if re.search(rf"\b{re.escape(apelido)}\b", texto) and len(apelido) > tamanho:
+                    melhor, tamanho = (nome, url, apelido), len(apelido)
+        if melhor:
+            return melhor
+        dominio = cls.DOMINIO.search(texto)
+        return (dominio.group(1), "https://" + dominio.group(1), dominio.group(1)) if dominio else None
 
     def reconhecer(self, original, norm):
         busca = self.BUSCA_YOUTUBE.match(norm)
         if busca:
             base = original if len(original) == len(norm) else norm
             consulta = base[busca.start(1):busca.end(1)].strip(" .,!?")
-            return {"url": "https://www.youtube.com/results?search_query=" + quote_plus(consulta),
-                    "nome": f"o YouTube, buscando {consulta}"}
+            return self._com_navegador(norm, {
+                "url": "https://www.youtube.com/results?search_query=" + quote_plus(consulta),
+                "nome": f"o YouTube, buscando {consulta}"})
         achou = self.ABRIR.match(norm)
         if achou:
-            resto = achou.group(1)
-            melhor, tamanho = None, 0
-            for nome, (apelidos, url) in self.SITES.items():
-                for apelido in apelidos:
-                    if re.search(rf"\b{re.escape(apelido)}\b", resto) and len(apelido) > tamanho:
-                        melhor, tamanho = (nome, url), len(apelido)
-            if melhor:
-                return {"url": melhor[1], "nome": melhor[0]}
-            dominio = self.DOMINIO.search(resto)
-            if dominio:
-                return {"url": "https://" + dominio.group(1), "nome": dominio.group(1)}
+            site = self.achar_site(achou.group(1))
+            if site:
+                return self._com_navegador(achou.group(1), {"url": site[1], "nome": site[0]})
         if AbrirPrograma.PADRAO.match(norm):    # verbo de abrir, mas nada conhecido
             return {"desconhecido": True}
         return None
+
+    def _com_navegador(self, texto: str, args: dict) -> dict:
+        """Se o pedido diz 'no chrome' / 'no edge', guarda qual navegador usar."""
+        for palavra, (comando, nome) in self.NAVEGADORES.items():
+            if re.search(rf"\b{palavra}\b", texto):
+                return {**args, "navegador": comando, "navegador_nome": nome}
+        return args
+
+    def _abrir_url(self, url: str, navegador: str | None) -> bool:
+        if navegador and os.name == "nt":
+            subprocess.Popen(["cmd", "/c", "start", "", navegador, url])
+            return True
+        return webbrowser.open(url)
 
     def executar(self, args):
         if args.get("desconhecido"):
             programas = ", ".join(AbrirPrograma.PROGRAMAS)
             sites = ", ".join(self.SITES)
             return Resultado(f"Não conheço esse programa ou site. Programas: {programas}. Sites: {sites}.")
-        webbrowser.open(args["url"])
-        return Resultado(f"Abrindo {args['nome']}.")
+        if not self._abrir_url(args["url"], args.get("navegador")):
+            return Resultado("Não consegui abrir o navegador. Verifique se há um navegador padrão configurado.")
+        onde = f" no {args['navegador_nome']}" if args.get("navegador_nome") else ""
+        return Resultado(f"Abrindo {args['nome']}{onde}.")
 
 
 class CriarScript(Ferramenta):

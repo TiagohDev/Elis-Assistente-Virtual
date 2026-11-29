@@ -9,6 +9,10 @@ MODELO_VISAO = "llava"
 MODELO_WHISPER = "small"          # tiny | base | small (maior = mais preciso e mais lento)
 # Dica de velocidade: "base" transcreve bem mais rápido que "small", com um pouco menos de precisão.
 IDIOMA = "pt"
+WHISPER_BEAM = 3                  # 1 = mais rápido; 5 = mais preciso (e mais lento)
+# Dica de vocabulário para o Whisper acertar os comandos. Se ela começar a "ouvir" estas frases
+# no silêncio, apague o texto (deixe ""):
+PROMPT_INICIAL_WHISPER = "Elis, abra o YouTube. Abrir o Spotify. Abra o Chrome. Pesquise na internet. Crie um arquivo. Desligar."
 
 # --- Diagnóstico ---------------------------------------------------------------
 MOSTRAR_TEMPOS = True             # mostra no chat quanto cada etapa demorou
@@ -25,7 +29,10 @@ PROMPT_SISTEMA = (
     "Você é a Elis, uma assistente pessoal inspirada no JARVIS. Responda sempre em "
     "português do Brasil, de forma natural, educada e objetiva (no máximo 3 frases), "
     "pois suas respostas também são faladas em voz alta. Não use markdown, listas, "
-    "emojis ou símbolos especiais."
+    "emojis ou símbolos especiais. Você só conversa: NUNCA diga que abriu programas, sites ou "
+    "arquivos, nem que executou ações no computador, pois isso é feito por comandos específicos. "
+    "Se o pedido parecer um comando para o computador, peça para o usuário repetir, por exemplo: "
+    "'abra o YouTube'."
 )
 
 # --- Intenções (palavras inteiras, sem acentos) -------------------------------
@@ -33,6 +40,8 @@ PADRAO_VISAO = re.compile(
     r"\b(veja|olhe|olha|observe|enxerga|enxergue)\b"
     r"|o que (voce )?(esta )?(vendo|ve)\b|o que e isso|na sua frente|na camera"
 )
+# Frase curta com verbo de abrir/executar que nenhuma ferramenta reconheceu: não deixar o modelo inventar
+PADRAO_COMANDO = re.compile(r"^(?!como\b|por que\b|porque\b|o que\b|quando\b|qual\b|quem\b).*\b(abr\w+|execut\w+)\b")
 PADRAO_SAIDA = re.compile(r"\b(tchau|encerrar|desligar|sair|ate logo)\b")
 
 # --- Reconhecimento facial -----------------------------------------------------

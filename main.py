@@ -6,7 +6,7 @@ import time
 from camera import Camera
 from cerebro import Cerebro, Memoria, ProvedorOllama
 from config import (CAMERA_INICIAL_LIGADA, MICROFONE_INICIAL_LIGADO, PADRAO_ESQUECER,
-                    PADRAO_QUEM_SOU, PADRAO_SAIDA, PADRAO_VISAO, PASTA_WORKSPACE,
+                    PADRAO_COMANDO, PADRAO_QUEM_SOU, PADRAO_SAIDA, PADRAO_VISAO, PASTA_WORKSPACE,
                     TEMPO_PEDIDO_NOME, MOSTRAR_TEMPOS, normalizar)
 from ferramentas import (AbrirPrograma, AbrirSite, CriarArquivo, CriarScript, Locais, Permissoes,
                          PesquisarWeb, RoteadorFerramentas)
@@ -215,6 +215,11 @@ class Assistente:
         achado = self.ferramentas.identificar(texto)
         if achado:
             self._usar_ferramenta(texto, *achado)
+            return
+
+        if PADRAO_COMANDO.search(norm) and len(norm.split()) <= 8:
+            # Parece um pedido para abrir algo, mas nenhuma ferramenta entendeu: não deixa o modelo inventar
+            self._dizer("Não entendi o comando. Tente, por exemplo: abra o YouTube.")
             return
 
         self.janela.definir_estado("pensando")

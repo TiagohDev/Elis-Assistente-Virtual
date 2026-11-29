@@ -2,7 +2,7 @@
 import time
 from collections import deque
 
-from config import IDIOMA, LIMIAR_VOZ_MINIMO, MODELO_WHISPER
+from config import IDIOMA, LIMIAR_VOZ_MINIMO, MODELO_WHISPER, PROMPT_INICIAL_WHISPER, WHISPER_BEAM
 
 
 class Ouvidos:
@@ -66,7 +66,9 @@ class Ouvidos:
 
         audio = np.concatenate(gravado).flatten().astype(np.float32) / 32768.0
         inicio = time.perf_counter()
-        segmentos, _ = self._modelo.transcribe(audio, language=IDIOMA, vad_filter=True, beam_size=1)
+        segmentos, _ = self._modelo.transcribe(
+            audio, language=IDIOMA, vad_filter=True, beam_size=WHISPER_BEAM,
+            initial_prompt=PROMPT_INICIAL_WHISPER or None, temperature=0.0)
         texto = " ".join(s.text.strip() for s in segmentos).strip()   # o gerador só roda aqui
         self.ultimo_stt = time.perf_counter() - inicio
         return texto
