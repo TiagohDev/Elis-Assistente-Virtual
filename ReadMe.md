@@ -93,7 +93,3 @@ python main.py
 ## 🛡️ Privacidade e LGPD
 
 Os dados biométricos (embeddings faciais de usuários conhecidos) e o histórico recente de conversas são armazenados **exclusivamente de forma local** na máquina do usuário, contando com comandos nativos para exclusão imediata de registros.
-
-## 👨‍💻 Autor
-
-Desenvolvido por **Tiago Henrique**.
