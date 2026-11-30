@@ -103,9 +103,6 @@ class Olhos:
         return resposta["message"]["content"].strip()
 
 
-# ----------------------------------------------------------------------------
-# MEMÓRIA DE CURTO PRAZO (volátil: some quando a Elis é desligada)
-# ----------------------------------------------------------------------------
 class Memoria:
     def __init__(self, max_turnos: int = MAX_TURNOS_MEMORIA):
         self.historico = deque(maxlen=max_turnos * 2)
@@ -122,18 +119,15 @@ class Memoria:
         )
 
 
-# ----------------------------------------------------------------------------
-# CÉREBRO: Llama 3.1 / Qwen 2.5 via Ollama
-# ----------------------------------------------------------------------------
+
+# CÉREBRO
 class Cerebro:
     def pensar(self, mensagens: list[dict]) -> str:
         resposta = ollama.chat(model=MODELO_CEREBRO, messages=mensagens)
         return resposta["message"]["content"].strip()
 
 
-# ----------------------------------------------------------------------------
-# BOCA: pyttsx3 (TTS offline)
-# ----------------------------------------------------------------------------
+# BOCA: pyttsx3 
 class Boca:
     def __init__(self, ativa: bool = True):
         self.ativa = ativa
@@ -156,9 +150,7 @@ class Boca:
             self.motor.runAndWait()
 
 
-# ----------------------------------------------------------------------------
 # ELIS: orquestra o pipeline
-# ----------------------------------------------------------------------------
 class Elis:
     def __init__(self, modo_texto: bool = False):
         self.modo_texto = modo_texto

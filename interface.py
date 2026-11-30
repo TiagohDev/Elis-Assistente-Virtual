@@ -1,4 +1,4 @@
-"""Interface da Elis (Tkinter): holograma azul e roxo no centro, ícones no topo e chat minimalista."""
+"""Interface da Elis"""
 import base64
 import math
 import queue
@@ -17,42 +17,36 @@ FONTE_MONO = ("Consolas", 9)
 
 
 def _mistura(cor: str, alfa: float, fundo: str = COR_FUNDO) -> str:
-    """Mistura uma cor com o fundo (simula transparência/brilho no Canvas)."""
     c = [int(cor[i:i + 2], 16) for i in (1, 3, 5)]
     f = [int(fundo[i:i + 2], 16) for i in (1, 3, 5)]
     return "#%02x%02x%02x" % tuple(int(f[i] + (c[i] - f[i]) * alfa) for i in range(3))
 
 
 class MonitorSistema:
-    """Lê o uso de CPU e memória do computador."""
 
     def __init__(self):
-        psutil.cpu_percent(None)  # a primeira leitura sempre vem zerada
+        psutil.cpu_percent(None)  
 
     def ler(self) -> tuple[float, float]:
         return psutil.cpu_percent(None), psutil.virtual_memory().percent
 
 
-# ======================================================================================
 #  HOLOGRAMA
-# ======================================================================================
 class Holograma(tk.Canvas):
-    """Esfera de partículas em degradê azul e roxo, em 3D, com anéis e fragmentos de dados orbitando."""
-
-    ESTADOS = {  # (cor azul, cor roxa) do degradê, velocidade de rotação (rad/s), pulso, rótulo
+    ESTADOS = { 
         "repouso": (("#2f6bff", "#a24dff"), 0.35, 1.6, "EM ESPERA"),
         "ouvindo": (("#35b0ff", "#7f63ff"), 0.55, 2.4, "OUVINDO"),
         "pensando": (("#5a45ff", "#d43dff"), 1.60, 5.0, "PENSANDO"),
         "falando": (("#7fb0ff", "#dcb0ff"), 0.80, 6.5, "FALANDO"),
     }
-    SEG = 40   # segmentos de cada anel
+    SEG = 40  
 
     def __init__(self, mestre):
         super().__init__(mestre, bg=COR_FUNDO, highlightthickness=0)
         self.estado = "repouso"
-        self._cor = self.ESTADOS["repouso"][0]       # par (azul, roxo) do estado atual
+        self._cor = self.ESTADOS["repouso"][0]       
         self._vel = self.ESTADOS["repouso"][1]
-        self._desvio, self._ult_pal = 0.0, 0.0        # deriva lenta do degradê
+        self._desvio, self._ult_pal = 0.0, 0.0        
         self._ay, self._t = 0.0, 0.0
         self._ultimo = time.perf_counter()
         self._larg, self._alt = 800, 560
@@ -62,27 +56,27 @@ class Holograma(tk.Canvas):
         self._aplicar_cores()
         self._animar()
 
-    # ------------------------------ geometria (tudo em raio 1) ------------------------------
+    
     def _gerar_geometria(self):
         rnd = random.Random(7)
         pts = []
         n = 270
-        for i in range(n):  # casca da esfera (espiral de Fibonacci)
+        for i in range(n): 
             y = 1 - 2 * (i + 0.5) / n
             r = math.sqrt(max(0.0, 1 - y * y))
             fi = i * 2.399963
             k = 1 + rnd.uniform(-0.03, 0.03)
             pts.append((math.cos(fi) * r * k, y * k, math.sin(fi) * r * k))
-        for _ in range(60):  # partículas no interior
+        for _ in range(60):  
             v = [rnd.gauss(0, 1) for _ in range(3)]
             norma = math.sqrt(sum(a * a for a in v)) or 1.0
             raio = rnd.uniform(0.25, 0.85)
             pts.append(tuple(a / norma * raio for a in v))
         self._pts = pts
         self._niveis = [-1] * len(pts)
-        self._bandas = [min(3, max(0, int((p[1] + 1) / 2 * 4))) for p in pts]   # azul embaixo, roxo em cima
+        self._bandas = [min(3, max(0, int((p[1] + 1) / 2 * 4))) for p in pts]  
 
-        self._frags = []  # fragmentos de dados: pequenos traços em volta da esfera
+        self._frags = [] 
         for _ in range(44):
             v = [rnd.gauss(0, 1) for _ in range(3)]
             norma = math.sqrt(sum(a * a for a in v)) or 1.0
@@ -97,7 +91,7 @@ class Holograma(tk.Canvas):
         circ = [(2 * math.pi * i / self.SEG) for i in range(self.SEG + 1)]
         self._meridianos = [math.radians(a) for a in (0, 45, 90, 135)]
         self._latitudes = (-0.6, -0.3, 0.0, 0.3, 0.6)
-        self._orbitas = [  # (raio, inclinação X, inclinação Z, velocidade de giro)
+        self._orbitas = [  
             (1.18, 1.15, 0.25, 0.9), (1.30, 0.55, -0.5, -0.6), (1.42, 1.45, 0.9, 0.4)]
         self._circ = circ
 
@@ -114,7 +108,7 @@ class Holograma(tk.Canvas):
         self._txt_estado = self.create_text(0, 0, text="EM ESPERA", font=("Consolas", 11, "bold"))
         self._txt_status = self.create_text(0, 0, text="", font=FONTE_MONO, fill=COR_DISCRETA)
 
-    # ------------------------------ estado e cores ------------------------------
+    
     def definir_estado(self, estado: str):
         self.estado = estado if estado in self.ESTADOS else "repouso"
         self._cor = self.ESTADOS[self.estado][0]
@@ -124,7 +118,6 @@ class Holograma(tk.Canvas):
         self.itemconfig(self._txt_status, text=texto)
 
     def _grad(self, m: float) -> str:
-        """Cor do degradê azul -> roxo do estado atual (m de 0 a 1), com a deriva lenta."""
         azul, roxo = self._cor
         return _mistura(roxo, min(1.0, max(0.0, m * 1.0 + self._desvio * 0.6 - 0.05)), azul)
 
@@ -133,7 +126,7 @@ class Holograma(tk.Canvas):
         meio = g(0.5)
         claro = _mistura("#ffffff", 0.30, meio)
         self._paleta = [[_mistura(g(b / 3), 0.45 + 0.55 * i / 8) for i in range(9)] for b in range(4)]
-        self._niveis = [-1] * len(self._pts)          # força repintar os pontos
+        self._niveis = [-1] * len(self._pts)         
         for i, h in enumerate(self._halos):
             self.itemconfig(h, fill=_mistura(meio, 0.012 + 0.013 * i))
         nm = len(self._meridianos)
@@ -152,14 +145,14 @@ class Holograma(tk.Canvas):
     def _ao_redimensionar(self, evento):
         self._larg, self._alt = max(evento.width, 200), max(evento.height, 200)
 
-    # ------------------------------ animação ------------------------------
+   
     def _animar(self):
         agora = time.perf_counter()
         dt = min(agora - self._ultimo, 0.2)
         self._ultimo = agora
         if self.winfo_ismapped():
             self._t += dt
-            if self._t - self._ult_pal > 0.4:         # o degradê desliza devagar entre azul e roxo
+            if self._t - self._ult_pal > 0.4:        
                 self._ult_pal = self._t
                 self._desvio = 0.12 + 0.12 * math.sin(self._t * 0.35)
                 self._aplicar_cores()
@@ -185,7 +178,7 @@ class Holograma(tk.Canvas):
             f = 1.0 / (1.0 - 0.16 * z2)
             return cx + raio * x1 * f, cy + raio * y2 * f, z2
 
-        # halos e núcleo pulsantes
+       
         pulso = 0.5 + 0.5 * math.sin(t * pulso_vel)
         for i, hl in enumerate(self._halos):
             r = raio * (1.55 - 0.12 * i) * (1 + 0.012 * pulso)
@@ -194,7 +187,7 @@ class Holograma(tk.Canvas):
             r = raio * (0.30, 0.20, 0.12, 0.05)[i] * (1 + 0.18 * pulso)
             coords(n, cx - r, cy - r, cx + r, cy + r)
 
-        # ondas que se expandem (só ouvindo/falando)
+       
         ativo = self.estado in ("ouvindo", "falando")
         for i, onda in enumerate(self._ondas):
             if not ativo:
@@ -205,7 +198,7 @@ class Holograma(tk.Canvas):
             coords(onda, cx - r, cy - r, cx + r, cy + r)
             itemconfig(onda, state="normal", outline=_mistura(self._grad(0.5), 0.65 * (1 - fase)))
 
-        # malha: meridianos e latitudes
+       
         k = 0
         for a in self._meridianos:
             ca2, sa2 = math.cos(a), math.sin(a)
@@ -225,7 +218,7 @@ class Holograma(tk.Canvas):
             coords(self._linhas_malha[k], *plano)
             k += 1
 
-        # anel de varredura (sobe e desce)
+        
         y0 = 0.95 * math.sin(t * 0.9)
         r0 = math.sqrt(max(0.0, 1 - y0 * y0))
         plano = []
@@ -247,7 +240,7 @@ class Holograma(tk.Canvas):
                 plano += (px, py)
             coords(ln, *plano)
 
-        # partículas, com brilho conforme a profundidade
+       
         base = 1.5 * esc
         for i, (x, y, z) in enumerate(self._pts):
             px, py, z2 = proj(x, y, z)
@@ -259,7 +252,7 @@ class Holograma(tk.Canvas):
                 self._niveis[i] = nivel
                 itemconfig(self._pontos[i], fill=self._paleta[self._bandas[i]][nivel])
 
-        # fragmentos de dados girando mais rápido
+       
         cf, sf = math.cos(t * 0.5), math.sin(t * 0.5)
         for tr, (p, v) in zip(self._tracos, self._frags):
             x1, y1, z1 = p[0] * cf + p[2] * sf, p[1], -p[0] * sf + p[2] * cf
@@ -274,9 +267,7 @@ class Holograma(tk.Canvas):
         coords(self._txt_status, cx, ty + 20)
 
 
-# ======================================================================================
 #  COMPONENTES MINIMALISTAS
-# ======================================================================================
 def _icone_microfone(c, cor):
     c.create_line(18, 9, 18, 17, width=8, fill=cor, capstyle="round")
     c.create_arc(10, 11, 26, 27, start=200, extent=140, style="arc", outline=cor, width=2)
@@ -295,7 +286,6 @@ def _icone_energia(c, cor):
 
 
 class BotaoIcone(tk.Canvas):
-    """Botão só com ícone. ligado=None: botão simples; True/False: interruptor."""
 
     def __init__(self, mestre, desenho, ao_clicar, dica, ao_passar, ligado=None):
         super().__init__(mestre, width=36, height=36, bg=COR_FUNDO, highlightthickness=0, cursor="hand2")
@@ -331,7 +321,6 @@ class BotaoIcone(tk.Canvas):
 
 
 class Medidor(tk.Frame):
-    """Texto pequeno com uma barra fina embaixo (CPU / RAM)."""
 
     def __init__(self, mestre, nome: str):
         super().__init__(mestre, bg=COR_FUNDO)
@@ -348,11 +337,8 @@ class Medidor(tk.Frame):
         self._barra.itemconfig(self._enche, fill="#ff6b5e" if valor >= 85 else COR_DESTAQUE)
 
 
-# ======================================================================================
 #  JANELA PRINCIPAL
-# ======================================================================================
 class JanelaPrincipal(tk.Tk):
-    """Janela principal. Os métodos públicos podem ser chamados de outras threads."""
 
     PLACEHOLDER = "digite aqui..."
 
@@ -380,7 +366,7 @@ class JanelaPrincipal(tk.Tk):
         self._atualizar_monitor()
         self._atualizar_preview()
 
-    # --------------------------- construção da tela ---------------------------
+    # construção da tela
     def _montar(self):
         self.columnconfigure(0, weight=1)
         self.rowconfigure(0, weight=1)
@@ -392,7 +378,7 @@ class JanelaPrincipal(tk.Tk):
         direita.grid_propagate(False)
         direita.pack_propagate(False)
 
-        # --- barra superior: ícones | CPU/RAM | usuário
+       
         topo = tk.Frame(esquerda, bg=COR_FUNDO)
         topo.pack(fill="x", padx=22, pady=(16, 0))
         topo.columnconfigure(1, weight=1)
@@ -456,8 +442,8 @@ class JanelaPrincipal(tk.Tk):
         self.chat.tag_config("voce_cab", foreground=COR_DISCRETA)
         self.chat.tag_config("elis_cab", foreground=COR_DESTAQUE)
         self.chat.tag_config("voce", foreground="#d5dbe6")
-        self.chat.tag_config("elis", foreground="#d6ccff")
-        self.chat.tag_config("sistema", foreground="#667080", font=("Segoe UI", 9, "italic"))
+        self.chat.tag_config("elis", foreground="#dfdb0a")
+        self.chat.tag_config("sistema", foreground="#D60000", font=("Segoe UI", 9, "italic"))
 
     # --------------------------- ações ---------------------------
     def _dica(self, nome, botao):
@@ -493,12 +479,11 @@ class JanelaPrincipal(tk.Tk):
         self.btn_cam.definir(self._ao_alternar_camera())
         self._dar_dica(self._dica("Câmera", self.btn_cam))
 
-    # --------------------------- API segura para outras threads ---------------------------
     def escrever(self, remetente: str, texto: str):
         self._fila_ui.put(lambda: self._inserir(remetente, texto))
 
     def iniciar_mensagem(self, remetente: str):
-        """Abre uma mensagem no chat que vai receber texto aos pedaços (streaming)."""
+       
         self._fila_ui.put(lambda: self._abrir_stream(remetente))
 
     def acrescentar_mensagem(self, texto: str):
@@ -523,7 +508,7 @@ class JanelaPrincipal(tk.Tk):
     def fechar_seguro(self):
         self._fila_ui.put(self.destroy)
 
-    # --------------------------- internos (thread da interface) ---------------------------
+    
     def _inserir(self, remetente, texto):
         self.chat.config(state="normal")
         if remetente == "sistema":

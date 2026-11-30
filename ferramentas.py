@@ -1,9 +1,5 @@
-"""Ferramentas da Elis e controle de permissões.
+"""Ferramentas da Elis e controle de permissões."""
 
-Cada ferramenta é uma classe que (1) reconhece o pedido por regex e (2) o executa.
-O roteamento é feito pelo código, e não pelo modelo de linguagem, para ser previsível.
-Por padrão, todas as ferramentas são exclusivas do dono.
-"""
 import os
 import re
 import subprocess
@@ -19,8 +15,8 @@ from config import normalizar
 
 @dataclass
 class Resultado:
-    fala: str                      # o que a Elis diz (voz + chat)
-    exibir: str | None = None      # texto extra só para a tela (código, fontes...)
+    fala: str                      
+    exibir: str | None = None      
 
 
 def _fatia(original: str, norm: str, inicio: int) -> str:
@@ -41,17 +37,12 @@ class Ferramenta(ABC):
     def executar(self, args: dict) -> Resultado: ...
 
 
-# Aceita até 4 palavras antes do verbo ("elis, por favor, pode abrir...") e ignora perguntas ("como abrir...")
+# Aceita atée 4 palavras antes do verbo ("elis, por favor, pode abrir...") 
 _PREFIXO = r"^(?!como\b|por que\b|porque\b|o que\b|quando\b|qual\b|quem\b)(?:\w+\W+){0,4}?"
 
 
 class Locais:
-    """Traduz 'na área de trabalho', 'em documentos' ou um caminho digitado em uma pasta real.
-
-    Segurança: só permite pastas dentro do usuário do Windows ou do workspace, e nunca AppData.
-    """
-
-    ALIAS = (  # (padrão no texto, pastas candidatas dentro do usuário, como a Elis fala)
+    ALIAS = (  
         (r"\b(?:area de trabalho|desktop)\b",
          ("OneDrive/Desktop", "Desktop", "OneDrive/Área de Trabalho", "Área de Trabalho"),
          "na área de trabalho"),
