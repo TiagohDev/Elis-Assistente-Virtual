@@ -1,15 +1,3 @@
-#!/usr/bin/env python3
-"""
-Elis - Assistente virtual multimodal 100% local e offline (MVP)
-Inspirada no OpenJarvis (Stanford SAIL), em versão simplificada.
-
-Pipeline:  Ouvidos (STT) -> Roteador -> Cérebro (Llama) ou Olhos (LLaVA) -> Boca (TTS)
-
-Uso:
-    python elis.py            # modo voz (microfone + caixas de som)
-    python elis.py --texto    # modo teclado (útil para testar sem microfone)
-"""
-
 import argparse
 import sys
 import unicodedata
@@ -18,20 +6,18 @@ from collections import deque
 import cv2
 import ollama
 
-# ----------------------------------------------------------------------------
-# CONFIGURAÇÕES (ajuste aqui conforme o seu hardware)
-# ----------------------------------------------------------------------------
-MODELO_CEREBRO = "llama3.1"        # alternativa: "qwen2.5"
-MODELO_VISAO = "llava"             # modelo multimodal do Ollama
-MODELO_WHISPER = "small"           # tiny | base | small | medium (maior = mais preciso e mais lento)
+
+MODELO_CEREBRO = "llama3.1"       
+MODELO_VISAO = "llava"             
+MODELO_WHISPER = "small"          
 IDIOMA = "pt"
 INDICE_CAMERA = 0
-MAX_TURNOS_MEMORIA = 10            # quantos turnos (pergunta+resposta) a Elis lembra
+MAX_TURNOS_MEMORIA = 10           
 
 PROMPT_SISTEMA = (
     "Você é a Elis, uma assistente pessoal que roda 100% localmente no computador "
     "do usuário. Responda sempre em português do Brasil, de forma natural, curta e "
-    "objetiva (no máximo 3 frases), pois suas respostas serão faladas em voz alta. "
+    "objetiva (no máximo 4 frases), pois suas respostas serão faladas em voz alta. "
     "Não use markdown, listas, emojis ou símbolos especiais."
 )
 
@@ -44,14 +30,11 @@ GATILHOS_SAIDA = ("tchau", "encerrar", "desligar", "ate logo", "sair")
 
 
 def normalizar(texto: str) -> str:
-    """Minúsculas e sem acentos, para facilitar a detecção de palavras-chave."""
     texto = unicodedata.normalize("NFKD", texto.lower())
     return "".join(c for c in texto if not unicodedata.combining(c)).strip()
 
 
-# ----------------------------------------------------------------------------
-# OUVIDOS: SpeechRecognition (captura) + faster-whisper (transcrição local)
-# ----------------------------------------------------------------------------
+# OUVIDOS
 class Ouvidos:
     def __init__(self):
         import numpy as np
@@ -84,9 +67,9 @@ class Ouvidos:
         return " ".join(s.text.strip() for s in segmentos).strip()
 
 
-# ----------------------------------------------------------------------------
-# OLHOS: OpenCV (captura) + LLaVA (interpretação)
-# ----------------------------------------------------------------------------
+
+#OLHOS
+
 class Olhos:
     @staticmethod
     def capturar_frame() -> bytes | None:

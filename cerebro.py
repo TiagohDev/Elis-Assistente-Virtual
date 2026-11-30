@@ -9,7 +9,6 @@ from config import MODELO_CEREBRO, MODELO_VISAO, MAX_TURNOS_MEMORIA, PROMPT_SIST
 
 
 class ProvedorIA(ABC):
-    """Contrato que qualquer motor de IA (Ollama, Gemini...) precisa cumprir."""
 
     @abstractmethod
     def conversar(self, mensagens: list[dict]) -> str: ...
@@ -20,8 +19,6 @@ class ProvedorIA(ABC):
     @abstractmethod
     def disponivel(self) -> bool: ...
 
-    # Versões em streaming: devolvem o texto aos pedaços, conforme o modelo escreve.
-    # Se o provedor não souber fazer streaming, entrega tudo de uma vez.
     def conversar_stream(self, mensagens: list[dict]) -> Iterator[str]:
         yield self.conversar(mensagens)
 

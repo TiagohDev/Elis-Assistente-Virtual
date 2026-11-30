@@ -3,44 +3,33 @@ import re
 import unicodedata
 from pathlib import Path
 
-# --- Modelos -----------------------------------------------------------------
+
 MODELO_CEREBRO = "llama3.1"
 MODELO_VISAO = "llava"
-MODELO_WHISPER = "small"          # tiny | base | small (maior = mais preciso e mais lento)
-# Dica de velocidade: "base" transcreve bem mais rápido que "small", com um pouco menos de precisão.
+MODELO_WHISPER = "small"    
 IDIOMA = "pt"
-WHISPER_BEAM = 3                  # 1 = mais rápido; 5 = mais preciso (e mais lento)
-# Dica de vocabulário para o Whisper acertar os comandos. Se ela começar a "ouvir" estas frases
-# no silêncio, apague o texto (deixe ""):
 PROMPT_INICIAL_WHISPER = "Elis, abra o YouTube. Abrir o Spotify. Abra o Chrome. Pesquise na internet. Crie um arquivo. Desligar."
 
-# --- Voz (Piper: voz neural local) ---------------------------------------------
-# Ordem de tentativa dos motores de voz. Se um falhar (até no meio da conversa), passa para o próximo;
-# se todos falharem, usa a voz do Windows.
-#   "edge"   = voz neural ONLINE da Microsoft (a mais natural; o texto falado é enviado à Microsoft)
-#   "kokoro" = voz neural local, offline
-#   "piper"  = voz neural local masculina, offline
-# Para ficar 100% offline: VOZ_MOTORES = ("kokoro", "piper")
+
 VOZ_MOTORES = ("edge", "kokoro", "piper")
-EDGE_VOZ = "pt-BR-FranciscaNeural"   # se não existir, usa a primeira voz feminina pt-BR disponível
-EDGE_VELOCIDADE = "+0%"           # ex.: "-8%" fala mais devagar, "+5%" mais rápido
-EDGE_TOM = "+0Hz"                 # ex.: "-4Hz" deixa a voz um pouco mais grave
-KOKORO_VOZ = "pf_dora"            # feminina, português do Brasil (masculinas: pm_alex, pm_santa)
-KOKORO_VELOCIDADE = 1.0           # abaixo de 1 = mais devagar; acima de 1 = mais rápido
-KOKORO_MODELO = "kokoro-v1.0.onnx"   # completo (310 MB). O "kokoro-v1.0.int8.onnx" (92 MB) é menor, com um pouco menos de qualidade
-VOZ_PIPER = "pt_BR-faber-medium"  # voz do Piper (masculina), segunda opção
-VOZ_VELOCIDADE = 1.0              # só para o Piper: acima de 1 fala mais devagar
+EDGE_VOZ = "pt-BR-FranciscaNeural"   
+EDGE_VELOCIDADE = "+0%"       
+EDGE_TOM = "+0Hz"                 
+KOKORO_VOZ = "pf_dora"           
+KOKORO_VELOCIDADE = 1.0         
+KOKORO_MODELO = "kokoro-v1.0.onnx"   
+VOZ_PIPER = "pt_BR-faber-medium" 
+VOZ_VELOCIDADE = 1.0              
 
-# --- Diagnóstico ---------------------------------------------------------------
-MOSTRAR_TEMPOS = True             # mostra no chat quanto cada etapa demorou
+MOSTRAR_TEMPOS = True          
 
-# --- Hardware ----------------------------------------------------------------
+# Hardware 
 INDICE_CAMERA = 0
-CAMERA_INICIAL_LIGADA = True      # o reconhecimento facial precisa da câmera ligada
+CAMERA_INICIAL_LIGADA = True     
 MICROFONE_INICIAL_LIGADO = True
-LIMIAR_VOZ_MINIMO = 300           # sensibilidade do microfone (menor = mais sensível)
+LIMIAR_VOZ_MINIMO = 300     
 
-# --- Conversa ----------------------------------------------------------------
+# Conversa 
 MAX_TURNOS_MEMORIA = 10
 PROMPT_SISTEMA = (
     "Você é a Elis, uma assistente pessoal inspirada no JARVIS. Responda sempre em "
@@ -52,30 +41,29 @@ PROMPT_SISTEMA = (
     "'abra o YouTube'."
 )
 
-# --- Intenções (palavras inteiras, sem acentos) -------------------------------
+# Intenções 
 PADRAO_VISAO = re.compile(
     r"\b(veja|olhe|olha|observe|enxerga|enxergue)\b"
     r"|o que (voce )?(esta )?(vendo|ve)\b|o que e isso|na sua frente|na camera"
 )
-# Frase curta com verbo de abrir/executar que nenhuma ferramenta reconheceu: não deixar o modelo inventar
+
 PADRAO_COMANDO = re.compile(r"^(?!como\b|por que\b|porque\b|o que\b|quando\b|qual\b|quem\b).*\b(abr\w+|execut\w+)\b")
 PADRAO_SAIDA = re.compile(r"\b(tchau|encerrar|desligar|sair|ate logo)\b")
 
-# --- Reconhecimento facial -----------------------------------------------------
+# Reconhecimento facial
 PASTA_DADOS = Path(__file__).resolve().parent / "dados"   # banco, fotos e modelos
-LIMIAR_FACE = 0.363        # similaridade mínima (cosseno) para considerar a mesma pessoa
+LIMIAR_FACE = 0.363        
 PASTA_WORKSPACE = Path(__file__).resolve().parent / "workspace"   # onde os scripts criados são salvos
 TEMPO_PEDIDO_NOME = 60     # segundos esperando a pessoa dizer o nome antes de cancelar
 
 PADRAO_ESQUECER = re.compile(r"\b(esqueca|apague|apaga|exclua|remova)\b.*\b(rosto|cadastro|dados)\b")
 PADRAO_QUEM_SOU = re.compile(r"\bquem sou eu\b")
-# "mude meu nome para Ana" / "renomeie meu nome de usuário para Ana" (grupo 1 = novo nome, pode faltar)
 PADRAO_RENOMEAR = re.compile(
     r"\b(?:renome\w+|mude|muda|mudar|troque|troca|trocar|altere|altera|alterar|atualize|atualiza)\b"
     r".*\bmeu (?:nome|usuario)\b(?!\s+de\s+(?:arquivo|pasta))(?:.*?\b(?:para|pra|como)\s+(.+))?$")
 PADRAO_ME_CHAME = re.compile(r"\bme (?:chame|chama|chamar)\s+(?:de|por)\s+(.+)$")
 
-# --- Visual (holograma azul-marinho e roxo) ------------------------------------
+# Visual 
 FPS_HOLOGRAMA = 20                # menos = mais leve para o processador; mais = mais fluido
 COR_FUNDO = "#050816"             # azul-marinho quase preto
 COR_PAINEL = "#0b1024"
@@ -86,6 +74,5 @@ COR_LINHA = "#1a2142"
 
 
 def normalizar(texto: str) -> str:
-    """Minúsculas e sem acentos, para facilitar a detecção de intenções."""
     texto = unicodedata.normalize("NFKD", texto.lower())
     return "".join(c for c in texto if not unicodedata.combining(c)).strip()
