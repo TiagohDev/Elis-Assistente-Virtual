@@ -15,8 +15,21 @@ WHISPER_BEAM = 3                  # 1 = mais rápido; 5 = mais preciso (e mais l
 PROMPT_INICIAL_WHISPER = "Elis, abra o YouTube. Abrir o Spotify. Abra o Chrome. Pesquise na internet. Crie um arquivo. Desligar."
 
 # --- Voz (Piper: voz neural local) ---------------------------------------------
-VOZ_PIPER = "pt_BR-faber-medium"  # outras em pt_BR: cadu, jeff, edresson (confira: python -m piper.download_voices)
-VOZ_VELOCIDADE = 1.0              # 1.0 = normal; acima de 1 fala mais devagar, abaixo fala mais rápido
+# Ordem de tentativa dos motores de voz. Se um falhar (até no meio da conversa), passa para o próximo;
+# se todos falharem, usa a voz do Windows.
+#   "edge"   = voz neural ONLINE da Microsoft (a mais natural; o texto falado é enviado à Microsoft)
+#   "kokoro" = voz neural local, offline
+#   "piper"  = voz neural local masculina, offline
+# Para ficar 100% offline: VOZ_MOTORES = ("kokoro", "piper")
+VOZ_MOTORES = ("edge", "kokoro", "piper")
+EDGE_VOZ = "pt-BR-FranciscaNeural"   # se não existir, usa a primeira voz feminina pt-BR disponível
+EDGE_VELOCIDADE = "+0%"           # ex.: "-8%" fala mais devagar, "+5%" mais rápido
+EDGE_TOM = "+0Hz"                 # ex.: "-4Hz" deixa a voz um pouco mais grave
+KOKORO_VOZ = "pf_dora"            # feminina, português do Brasil (masculinas: pm_alex, pm_santa)
+KOKORO_VELOCIDADE = 1.0           # abaixo de 1 = mais devagar; acima de 1 = mais rápido
+KOKORO_MODELO = "kokoro-v1.0.onnx"   # completo (310 MB). O "kokoro-v1.0.int8.onnx" (92 MB) é menor, com um pouco menos de qualidade
+VOZ_PIPER = "pt_BR-faber-medium"  # voz do Piper (masculina), segunda opção
+VOZ_VELOCIDADE = 1.0              # só para o Piper: acima de 1 fala mais devagar
 
 # --- Diagnóstico ---------------------------------------------------------------
 MOSTRAR_TEMPOS = True             # mostra no chat quanto cada etapa demorou

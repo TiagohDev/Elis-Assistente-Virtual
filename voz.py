@@ -3,10 +3,13 @@ import queue
 import re
 import threading
 import time
+import urllib.request
+from abc import ABC, abstractmethod
 from collections import deque
+from pathlib import Path
 
-from config import (IDIOMA, LIMIAR_VOZ_MINIMO, MODELO_WHISPER, PASTA_DADOS, PROMPT_INICIAL_WHISPER,
-                    VOZ_PIPER, VOZ_VELOCIDADE, WHISPER_BEAM)
+from config import (EDGE_TOM, EDGE_VELOCIDADE, EDGE_VOZ, IDIOMA, KOKORO_MODELO, KOKORO_VELOCIDADE, KOKORO_VOZ, LIMIAR_VOZ_MINIMO, MODELO_WHISPER,
+                    PASTA_DADOS, PROMPT_INICIAL_WHISPER, VOZ_MOTORES, VOZ_PIPER, VOZ_VELOCIDADE, WHISPER_BEAM)
 
 
 class Ouvidos:
@@ -129,13 +132,135 @@ class SeparadorFrases:
         return resto
 
 
+def _baixar(url: str, destino: Path):
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    temporario = destino.with_suffix(destino.suffix + ".part")
+    urllib.request.urlretrieve(url, temporario)
+    temporario.replace(destino)
+
+
+class Sintetizador(ABC):
+    """Contrato de um motor de voz neural local."""
+
+    nome = "?"
+
+    @abstractmethod
+    def carregar(self, status) -> None:
+        """Baixa (se precisar) e carrega o modelo. Levanta exceção se não der."""
+
+    @abstractmethod
+    def sintetizar(self, texto: str):
+        """Gera pares (áudio int16, taxa de amostragem) para o texto."""
+
+
+class SintetizadorEdge(Sintetizador):
+    """Voz neural online da Microsoft (a mais natural). Precisa de internet."""
+
+    nome = "edge"
+    TAXA = 24000
+
+    def carregar(self, status):
+        import asyncio
+
+        import edge_tts
+        import miniaudio  # noqa: F401  (confere que está instalado)
+
+        status("Conectando à voz online...")
+        vozes = asyncio.run(asyncio.wait_for(edge_tts.list_voices(), 15))
+        nomes = {v["ShortName"] for v in vozes}
+        femininas = [v["ShortName"] for v in vozes if v["Locale"] == "pt-BR" and v["Gender"] == "Female"]
+        if EDGE_VOZ in nomes:
+            self._voz = EDGE_VOZ
+        elif femininas:
+            self._voz = femininas[0]
+        else:
+            raise ValueError("nenhuma voz feminina pt-BR encontrada")
+
+    def sintetizar(self, texto):
+        import asyncio
+
+        import edge_tts
+        import miniaudio
+        import numpy as np
+
+        async def baixar() -> bytes:
+            mp3 = bytearray()
+            comunicar = edge_tts.Communicate(texto, self._voz, rate=EDGE_VELOCIDADE, pitch=EDGE_TOM)
+            async for pedaco in comunicar.stream():
+                if pedaco["type"] == "audio":
+                    mp3.extend(pedaco["data"])
+            return bytes(mp3)
+
+        dados = asyncio.run(asyncio.wait_for(baixar(), 20))
+        if not dados:
+            raise RuntimeError("a voz online não devolveu áudio")
+        som = miniaudio.decode(dados, output_format=miniaudio.SampleFormat.SIGNED16,
+                               nchannels=1, sample_rate=self.TAXA)
+        yield np.frombuffer(som.samples, dtype=np.int16), self.TAXA
+
+
+class SintetizadorKokoro(Sintetizador):
+    """Kokoro: voz neural leve com voz feminina em português do Brasil."""
+
+    nome = "kokoro"
+    URL_BASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+    VOZES = "voices-v1.0.bin"
+
+    def carregar(self, status):
+        from kokoro_onnx import Kokoro
+
+        pasta = PASTA_DADOS / "vozes" / "kokoro"
+        for arquivo in (KOKORO_MODELO, self.VOZES):
+            destino = pasta / arquivo
+            if not destino.exists() or destino.stat().st_size < 1_000_000:
+                status(f"Baixando a voz ({arquivo}, só na primeira vez)...")
+                _baixar(self.URL_BASE + arquivo, destino)
+        status("Carregando a voz...")
+        self._kokoro = Kokoro(str(pasta / KOKORO_MODELO), str(pasta / self.VOZES))
+        if KOKORO_VOZ not in self._kokoro.get_voices():
+            raise ValueError(f"voz {KOKORO_VOZ!r} não existe neste modelo")
+        self._kokoro.create("Olá.", voice=KOKORO_VOZ, speed=KOKORO_VELOCIDADE, lang="pt-br")   # aquecimento
+
+    def sintetizar(self, texto):
+        import numpy as np
+
+        amostras, taxa = self._kokoro.create(texto, voice=KOKORO_VOZ, speed=KOKORO_VELOCIDADE, lang="pt-br")
+        yield (np.clip(amostras, -1.0, 1.0) * 32767).astype(np.int16), taxa
+
+
+class SintetizadorPiper(Sintetizador):
+    """Piper: voz neural local (as vozes em português do Brasil dele são masculinas)."""
+
+    nome = "piper"
+
+    def carregar(self, status):
+        from piper import PiperVoice, SynthesisConfig
+
+        pasta = PASTA_DADOS / "vozes"
+        pasta.mkdir(parents=True, exist_ok=True)
+        if not (pasta / f"{VOZ_PIPER}.onnx").exists() or not (pasta / f"{VOZ_PIPER}.onnx.json").exists():
+            status("Baixando a voz (só na primeira vez)...")
+            from piper.download_voices import download_voice
+
+            download_voice(VOZ_PIPER, pasta)
+        status("Carregando a voz...")
+        self._voz = PiperVoice.load(pasta / f"{VOZ_PIPER}.onnx")
+        self._config = SynthesisConfig(length_scale=VOZ_VELOCIDADE)
+
+    def sintetizar(self, texto):
+        for pedaco in self._voz.synthesize(texto, self._config):
+            yield pedaco.audio_int16_array, pedaco.sample_rate
+
+
 class Boca:
     """Fala em voz alta, frase por frase.
 
-    Usa o Piper (voz neural local). Se ele não estiver disponível, usa a voz do Windows (pyttsx3).
+    Tenta os motores neurais de VOZ_MOTORES, na ordem; se nenhum funcionar, usa a voz do Windows (pyttsx3).
     Funciona em dois andares: uma thread sintetiza a próxima frase enquanto outra toca a anterior,
     então quase não há pausa entre as frases.
     """
+
+    MOTORES = {"edge": SintetizadorEdge, "kokoro": SintetizadorKokoro, "piper": SintetizadorPiper}
 
     def __init__(self, status_cb=None):
         self._status = status_cb or (lambda texto: None)
@@ -143,7 +268,8 @@ class Boca:
         self._audios: queue.Queue = queue.Queue(maxsize=6)
         self._pendentes = 0
         self._cond = threading.Condition()
-        self.motor = "carregando"          # "piper" ou "pyttsx3", quando pronto
+        self.motor = "carregando"          # nome do motor em uso, quando pronto
+        self._indice, self._sint, self._tocando = -1, None, False
         threading.Thread(target=self._trabalho_sintese, daemon=True).start()
 
     # ------------------------------ uso ------------------------------
@@ -172,53 +298,53 @@ class Boca:
             self._cond.notify_all()
 
     # ------------------------------ motores ------------------------------
-    def _carregar_piper(self):
-        try:
-            from piper import PiperVoice
-
-            pasta = PASTA_DADOS / "vozes"
-            pasta.mkdir(parents=True, exist_ok=True)
-            if not (pasta / f"{VOZ_PIPER}.onnx").exists() or not (pasta / f"{VOZ_PIPER}.onnx.json").exists():
-                self._status("Baixando a voz (só na primeira vez)...")
-                from piper.download_voices import download_voice
-
-                download_voice(VOZ_PIPER, pasta)
-            self._status("Carregando a voz...")
-            voz = PiperVoice.load(pasta / f"{VOZ_PIPER}.onnx")
-            self._status("Voz pronta")
-            return voz
-        except Exception as erro:
-            self._status("Voz neural indisponível: usando a voz do Windows")
-            print(f"[Boca] Piper indisponível: {erro}")
-            return None
+    def _proximo_sintetizador(self):
+        """Carrega o próximo motor da lista que funcionar. Devolve None se não restar nenhum."""
+        while self._indice + 1 < len(VOZ_MOTORES):
+            self._indice += 1
+            nome = VOZ_MOTORES[self._indice]
+            try:
+                sintetizador = self.MOTORES[nome]()
+                sintetizador.carregar(self._status)
+            except Exception as erro:
+                print(f"[Boca] Motor {nome} indisponível: {erro}")
+                continue
+            self._status("Voz pronta" if nome != "edge" else "Voz online pronta")
+            self.motor = nome
+            if not self._tocando:
+                self._tocando = True
+                threading.Thread(target=self._trabalho_tocar, daemon=True).start()
+            return sintetizador
+        self._status("Voz neural indisponível: usando a voz do Windows")
+        self.motor = "pyttsx3"
+        return None
 
     def _trabalho_sintese(self):
-        voz = self._carregar_piper()
-        config = None
-        if voz is not None:
-            from piper import SynthesisConfig
-
-            config = SynthesisConfig(length_scale=VOZ_VELOCIDADE)
-            self.motor = "piper"
-            threading.Thread(target=self._trabalho_tocar, daemon=True).start()
-        else:
-            self.motor = "pyttsx3"
+        self._sint = self._proximo_sintetizador()
         while True:
-            texto = self._textos.get()
+            self._falar_frase(self._textos.get())
+
+    def _falar_frase(self, texto: str):
+        """Sintetiza uma frase. Se o motor falhar, tenta de novo e depois passa para o próximo."""
+        falhas = 0
+        while self._sint is not None:
             try:
-                if voz is not None:
-                    for pedaco in voz.synthesize(texto, config):
-                        self._audios.put((pedaco.audio_int16_array, pedaco.sample_rate))
-                    self._audios.put(None)            # marca o fim da frase
-                else:
-                    self._falar_pyttsx3(texto)
-                    self._concluir()
+                audios = list(self._sint.sintetizar(texto))
             except Exception as erro:
-                print(f"[Boca] Falha ao sintetizar: {erro}")
-                if voz is not None:
-                    self._audios.put(None)
-                else:
-                    self._concluir()
+                falhas += 1
+                print(f"[Boca] {self._sint.nome} falhou ({erro})")
+                if falhas >= 2:        # duas falhas seguidas: troca de motor
+                    self._sint, falhas = self._proximo_sintetizador(), 0
+                continue
+            for audio in audios:
+                self._audios.put(audio)
+            self._audios.put(None)     # marca o fim da frase; quem toca é que dá a frase por concluída
+            return
+        try:
+            self._falar_pyttsx3(texto)
+        except Exception as erro:
+            print(f"[Boca] Falha ao falar: {erro}")
+        self._concluir()
 
     def _trabalho_tocar(self):
         import numpy as np
