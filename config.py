@@ -6,7 +6,8 @@ from pathlib import Path
 
 MODELO_CEREBRO = "llama3.1"
 MODELO_VISAO = "llava"
-MODELO_WHISPER = "small"    
+MODELO_WHISPER = "small" 
+WHISPER_BEAM = 5   
 IDIOMA = "pt"
 PROMPT_INICIAL_WHISPER = "Elis, abra o YouTube. Abrir o Spotify. Abra o Chrome. Pesquise na internet. Crie um arquivo. Desligar."
 
