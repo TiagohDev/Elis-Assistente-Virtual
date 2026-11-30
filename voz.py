@@ -13,13 +13,12 @@ from config import (EDGE_TOM, EDGE_VELOCIDADE, EDGE_VOZ, IDIOMA, KOKORO_MODELO, 
 
 
 class Ouvidos:
-    """Capta o microfone com sounddevice e transcreve com faster-whisper."""
 
     TAXA = 16000
-    BLOCO = 1600            # 0,1 s por bloco
-    SILENCIO_FINAL = 9      # ~0,9 s de silêncio encerra a frase
-    ESPERA_MAXIMA = 100     # ~10 s sem fala -> desiste e tenta de novo
-    FRASE_MAXIMA = 200      # ~20 s
+    BLOCO = 1600            
+    SILENCIO_FINAL = 5     
+    ESPERA_MAXIMA = 100     
+    FRASE_MAXIMA = 200      
 
     def __init__(self, status_cb=None):
         self.ultimo_stt: float | None = None   # segundos gastos na última transcrição
@@ -35,7 +34,6 @@ class Ouvidos:
             self._status("Pronta")
 
     def ouvir(self, deve_continuar) -> str:
-        """Escuta uma frase. Retorna '' se não houve fala ou se foi interrompida."""
         import numpy as np
         import sounddevice as sd
 
@@ -86,7 +84,6 @@ class Ouvidos:
 
 
 def limpar_para_fala(texto: str) -> str:
-    """Tira o que não deve ser lido em voz alta: links, marcações de markdown e emojis."""
     texto = re.sub(r"https?://\S+", "", texto)
     texto = re.sub(r"[\U00010000-\U0010ffff\u2600-\u27bf]", "", texto)
     texto = re.sub(r"[*_`#>~|]+", "", texto)
@@ -94,13 +91,12 @@ def limpar_para_fala(texto: str) -> str:
 
 
 class SeparadorFrases:
-    """Recebe o texto aos pedaços e devolve frases inteiras, prontas para falar."""
 
     FIM = re.compile(r"(?<=[.!?…])\s+|\n+")
     ABREVIACOES = ("dr.", "dra.", "sr.", "sra.", "prof.", "ex.")
-    MINIMO_PRIMEIRA = 8     # a primeira frase pode ser curta: assim a Elis começa a falar mais cedo
-    MINIMO = 18             # as demais: frases muito curtas são juntadas com a seguinte
-    LIMITE = 110            # sem pontuação por tanto tempo: corta na última vírgula
+    MINIMO_PRIMEIRA = 8    
+    MINIMO = 18             
+    LIMITE = 110            
 
     def __init__(self):
         self._buf = ""
@@ -127,7 +123,6 @@ class SeparadorFrases:
         return frases
 
     def resto(self) -> str:
-        """O que sobrou no fim do texto (a última frase, que não tem espaço depois)."""
         resto, self._buf = self._buf.strip(), ""
         return resto
 
@@ -140,7 +135,6 @@ def _baixar(url: str, destino: Path):
 
 
 class Sintetizador(ABC):
-    """Contrato de um motor de voz neural local."""
 
     nome = "?"
 
@@ -154,7 +148,6 @@ class Sintetizador(ABC):
 
 
 class SintetizadorEdge(Sintetizador):
-    """Voz neural online da Microsoft (a mais natural). Precisa de internet."""
 
     nome = "edge"
     TAXA = 24000
@@ -163,7 +156,7 @@ class SintetizadorEdge(Sintetizador):
         import asyncio
 
         import edge_tts
-        import miniaudio  # noqa: F401  (confere que está instalado)
+        import miniaudio  
 
         status("Conectando à voz online...")
         vozes = asyncio.run(asyncio.wait_for(edge_tts.list_voices(), 15))
@@ -229,7 +222,6 @@ class SintetizadorKokoro(Sintetizador):
 
 
 class SintetizadorPiper(Sintetizador):
-    """Piper: voz neural local (as vozes em português do Brasil dele são masculinas)."""
 
     nome = "piper"
 
@@ -253,12 +245,6 @@ class SintetizadorPiper(Sintetizador):
 
 
 class Boca:
-    """Fala em voz alta, frase por frase.
-
-    Tenta os motores neurais de VOZ_MOTORES, na ordem; se nenhum funcionar, usa a voz do Windows (pyttsx3).
-    Funciona em dois andares: uma thread sintetiza a próxima frase enquanto outra toca a anterior,
-    então quase não há pausa entre as frases.
-    """
 
     MOTORES = {"edge": SintetizadorEdge, "kokoro": SintetizadorKokoro, "piper": SintetizadorPiper}
 
@@ -272,9 +258,8 @@ class Boca:
         self._indice, self._sint, self._tocando = -1, None, False
         threading.Thread(target=self._trabalho_sintese, daemon=True).start()
 
-    # ------------------------------ uso ------------------------------
+  # uso 
     def enfileirar(self, texto: str):
-        """Coloca uma frase na fila para falar, sem esperar."""
         texto = limpar_para_fala(texto)
         if not texto:
             return
@@ -283,12 +268,10 @@ class Boca:
         self._textos.put(texto)
 
     def esperar(self, tempo_maximo: float | None = 120):
-        """Espera a Elis terminar de falar tudo o que está na fila."""
         with self._cond:
             self._cond.wait_for(lambda: self._pendentes == 0, timeout=tempo_maximo)
 
     def falar(self, texto: str):
-        """Fala e só volta quando termina."""
         self.enfileirar(texto)
         self.esperar()
 
@@ -297,9 +280,8 @@ class Boca:
             self._pendentes = max(0, self._pendentes - 1)
             self._cond.notify_all()
 
-    # ------------------------------ motores ------------------------------
+    # motores 
     def _proximo_sintetizador(self):
-        """Carrega o próximo motor da lista que funcionar. Devolve None se não restar nenhum."""
         while self._indice + 1 < len(VOZ_MOTORES):
             self._indice += 1
             nome = VOZ_MOTORES[self._indice]
@@ -325,7 +307,6 @@ class Boca:
             self._falar_frase(self._textos.get())
 
     def _falar_frase(self, texto: str):
-        """Sintetiza uma frase. Se o motor falhar, tenta de novo e depois passa para o próximo."""
         falhas = 0
         while self._sint is not None:
             try:

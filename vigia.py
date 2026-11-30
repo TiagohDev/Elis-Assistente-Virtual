@@ -1,11 +1,4 @@
-"""Vigia facial: observa a câmera em segundo plano e avisa a Elis sobre quem aparece.
-
-Eventos enviados ao callback `ao_evento(tipo, dado)`:
-    "conhecido"    -> (Pessoa, saudar: bool)   alguém cadastrado foi reconhecido
-    "desconhecido" -> PedidoCadastro           rosto novo; a Elis deve perguntar o nome
-    "ausente"      -> None                     ninguém na frente da câmera
-    "erro"         -> str                      falha ao preparar o reconhecimento
-"""
+"""Vigia facial"""
 import threading
 import time
 
@@ -13,12 +6,12 @@ from reconhecimento import BancoPessoas, PedidoCadastro, Pessoa, ReconhecedorFac
 
 
 class VigiaFacial:
-    INTERVALO = 0.7        # segundos entre análises
-    CONFIRMA = 2           # análises seguidas para confirmar uma pessoa conhecida
-    DESCONHECIDO_N = 3     # análises seguidas de rosto novo antes de perguntar o nome
-    AUSENTE_N = 6          # análises sem rosto para considerar que a pessoa saiu
-    COOLDOWN = 60          # segundos sem perguntar de novo após um cancelamento
-    REAPARECER = 30        # só cumprimenta de novo se a pessoa ficou fora por mais que isso
+    INTERVALO = 0.7      
+    CONFIRMA = 2          
+    DESCONHECIDO_N = 3     
+    AUSENTE_N = 6        
+    COOLDOWN = 60        
+    REAPARECER = 60        
 
     def __init__(self, camera, reconhecedor: ReconhecedorFacial, banco: BancoPessoas,
                  ao_evento, status_cb=None):
@@ -38,7 +31,7 @@ class VigiaFacial:
         self._sem_rosto = 0
         self._resetar_desconhecido()
 
-    # ------------------------------ controle ------------------------------
+    #  controle 
     def iniciar(self):
         self._ativo = True
         threading.Thread(target=self._loop, daemon=True).start()
@@ -47,7 +40,6 @@ class VigiaFacial:
         self._ativo = False
 
     def concluir_pedido(self, pessoa: Pessoa | None = None):
-        """Chamado pela Elis quando o cadastro terminou (pessoa) ou foi cancelado (None)."""
         self._pedido = None
         self._resetar_desconhecido()
         if pessoa is not None:
@@ -57,7 +49,6 @@ class VigiaFacial:
             self._cooldown_ate = time.time() + self.COOLDOWN
 
     def atualizar(self, pessoa: Pessoa):
-        """Chamado quando a pessoa atual mudou de nome."""
         if self._atual is not None and self._atual.id == pessoa.id:
             self._atual = pessoa
 
@@ -67,7 +58,7 @@ class VigiaFacial:
             self._atual = None
         self._cand_id, self._cand_n = None, 0
 
-    # ------------------------------ laço principal ------------------------------
+   
     def _resetar_desconhecido(self):
         self._desc_n = 0
         self._desc_vetores: list = []

@@ -19,16 +19,15 @@ COR_DONO, COR_PESSOA, COR_VISITANTE, COR_NINGUEM = "#b9a6ff", "#8fd3ff", "#ff8fd
 
 
 class Assistente:
-    """Orquestra os sentidos (voz, câmera, rosto), o cérebro e a janela."""
-
+    
     def __init__(self):
         self.ativo = True
         self.mic_ligado = MICROFONE_INICIAL_LIGADO
-        self.fila = queue.Queue()          # itens: ("usuario", texto) ou ("facial", tipo, dado)
-        self.ocupada = threading.Event()   # True enquanto a Elis pensa ou fala
+        self.fila = queue.Queue()          
+        self.ocupada = threading.Event()   
 
-        self.usuario: Pessoa | None = None           # quem está na frente da câmera
-        self.pedido: PedidoCadastro | None = None    # rosto novo aguardando o nome
+        self.usuario: Pessoa | None = None 
+        self.pedido: PedidoCadastro | None = None  
 
         self.janela = JanelaPrincipal(
             ao_enviar=lambda t: self.receber_texto(t),
@@ -42,8 +41,6 @@ class Assistente:
         self.ouvidos = Ouvidos(status_cb=self.janela.definir_status)
         self.boca = Boca(status_cb=self.janela.definir_status)
 
-        # A ordem importa: "crie um script que abre o chrome" deve cair em CriarScript, não em AbrirPrograma;
-        # AbrirSite vem depois de AbrirPrograma e antes de PesquisarWeb ("pesquise X no youtube").
         locais = Locais(PASTA_WORKSPACE)
         self.ferramentas = RoteadorFerramentas([
             CriarScript(self.cerebro, locais),
@@ -62,7 +59,7 @@ class Assistente:
         self.vigia = VigiaFacial(self.camera, ReconhecedorFacial(self.banco), self.banco,
                                  self._ao_evento_facial, self.janela.definir_status)
 
-    # ------------------------------ controles ------------------------------
+    # controles 
     def alternar_mic(self) -> bool:
         self.mic_ligado = not self.mic_ligado
         if not self.mic_ligado:
@@ -84,7 +81,7 @@ class Assistente:
         self.camera.desligar()
         self.janela.fechar_seguro()
 
-    # ------------------------------ entradas ------------------------------
+    # entradas 
     def receber_texto(self, texto: str):
         self.janela.escrever("voce", texto)
         self.ocupada.set()  # pausa o microfone imediatamente
@@ -99,7 +96,7 @@ class Assistente:
         self.ocupada.set()
         self.fila.put(("facial", tipo, dado))
 
-    # ------------------------------ threads ------------------------------
+    # threads 
     def _loop_voz(self):
         while self.ativo:
             if not self.mic_ligado or self.ocupada.is_set():
@@ -143,7 +140,7 @@ class Assistente:
             self.vigia.concluir_pedido(None)
             self.janela.escrever("sistema", "Cadastro cancelado: ninguém disse o nome a tempo.")
 
-    # ------------------------------ eventos do rosto ------------------------------
+    # eventos do rosto 
     def _definir_usuario(self, pessoa: Pessoa | None):
         self.usuario = pessoa
         self.cerebro.memoria.usuario = pessoa.nome if pessoa else None
@@ -188,8 +185,7 @@ class Assistente:
         else:
             self._dizer(f"Prazer, {nome}! Vou me lembrar de você.")
 
-    # ------------------------------ roteamento do texto ------------------------------
-    def _tratar(self, texto: str):
+    # roteamento do texto 
         norm = normalizar(texto)
 
         if PADRAO_SAIDA.search(norm):

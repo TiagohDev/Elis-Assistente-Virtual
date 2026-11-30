@@ -1,8 +1,4 @@
-"""Reconhecimento facial local da Elis.
-
-Detecção: YuNet. Reconhecimento: SFace. Ambos rodam via OpenCV, no próprio computador.
-Os rostos ficam em dados/ (banco SQLite + fotos). Nada é enviado para fora.
-"""
+"""Reconhecimento facial local da Elis."""
 import re
 import sqlite3
 import threading
@@ -31,7 +27,6 @@ class Pessoa:
 
 @dataclass
 class PedidoCadastro:
-    """Rosto desconhecido capturado, esperando a pessoa dizer o nome."""
     vetores: list
     foto: bytes | None
     dono: bool
@@ -39,7 +34,6 @@ class PedidoCadastro:
 
 
 class BancoPessoas:
-    """Guarda pessoas conhecidas (nome, se é o dono, foto e vetores do rosto) em SQLite."""
 
     def __init__(self, pasta: Path | str = PASTA_DADOS):
         self._pasta = Path(pasta)
@@ -50,7 +44,6 @@ class BancoPessoas:
         try:
             self._con = self._abrir(caminho)
         except sqlite3.DatabaseError:
-            # Arquivo inválido: guarda uma cópia com outro nome e começa um banco novo
             backup = caminho.with_name(f"pessoas_corrompido_{time.strftime('%Y%m%d_%H%M%S')}.db")
             caminho.replace(backup)
             self.recuperado_de = backup
@@ -78,7 +71,7 @@ class BancoPessoas:
             con.execute("PRAGMA foreign_keys=ON")
             con.executescript(cls.ESQUEMA)
         except sqlite3.DatabaseError:
-            con.close()   # libera o arquivo (no Windows, senão não dá para renomear)
+            con.close()  
             raise
         return con
 
@@ -133,7 +126,6 @@ class BancoPessoas:
 
 
 class ReconhecedorFacial:
-    """Detecta rostos (YuNet) e os transforma em vetores de 128 números (SFace)."""
 
     def __init__(self, banco: BancoPessoas, status_cb=None):
         self._banco = banco
@@ -142,7 +134,6 @@ class ReconhecedorFacial:
         self._reconhecedor = None
 
     def preparar(self):
-        """Baixa os modelos na primeira vez (precisa de internet) e os carrega."""
         pasta = PASTA_DADOS / "modelos"
         pasta.mkdir(parents=True, exist_ok=True)
         arquivos = {"yunet.onnx": URL_YUNET, "sface.onnx": URL_SFACE}
@@ -164,7 +155,6 @@ class ReconhecedorFacial:
         self._reconhecedor = cv2.FaceRecognizerSF.create(str(pasta / "sface.onnx"), "")
 
     def detectar(self, frame):
-        """Devolve o maior rosto do quadro (ou None)."""
         altura, largura = frame.shape[:2]
         self._detector.setInputSize((largura, altura))
         _, rostos = self._detector.detect(frame)
@@ -177,7 +167,6 @@ class ReconhecedorFacial:
         return self._reconhecedor.feature(alinhado).flatten()
 
     def identificar(self, vetor) -> tuple[Pessoa | None, float]:
-        """Compara o vetor com todos os cadastrados (similaridade do cosseno)."""
         v = np.asarray(vetor, dtype=np.float32).flatten()
         melhor, melhor_score = None, -1.0
         for pessoa, ref in self._banco.vetores():
@@ -196,7 +185,6 @@ class ReconhecedorFacial:
 
 
 def extrair_nome(texto: str) -> str | None:
-    """Tira o nome de frases como 'meu nome é Ana' ou só 'Ana'. None se não parecer um nome."""
     limpo = re.sub(r"[.,!?;:]", " ", texto).strip()
     padrao = (r"(?:meu nome (?:e|é)|me chamo|pode me chamar de|eu sou|sou)\s+(?:o |a )?"
               r"([^\W\d_]+(?:\s+[^\W\d_]+){0,2})")
