@@ -441,9 +441,9 @@ class JanelaPrincipal(tk.Tk):
         self.chat.tag_config("cab", font=("Consolas", 8, "bold"), spacing1=4)
         self.chat.tag_config("voce_cab", foreground=COR_DISCRETA)
         self.chat.tag_config("elis_cab", foreground=COR_DESTAQUE)
-        self.chat.tag_config("voce", foreground="#d5dbe6")
-        self.chat.tag_config("elis", foreground="#dfdb0a")
-        self.chat.tag_config("sistema", foreground="#D60000", font=("Segoe UI", 9, "italic"))
+        self.chat.tag_config("voce", foreground="#e0e418d8")
+        self.chat.tag_config("elis", foreground="#ffffff")
+        self.chat.tag_config("sistema", foreground="#03F00FC1", font=("Segoe UI", 9, "italic"))
 
     # --------------------------- ações ---------------------------
     def _dica(self, nome, botao):

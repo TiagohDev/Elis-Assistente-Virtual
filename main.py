@@ -13,7 +13,7 @@ from ferramentas import (AbrirPrograma, AbrirSite, CriarArquivo, CriarScript, Lo
 from interface import JanelaPrincipal
 from reconhecimento import BancoPessoas, PedidoCadastro, Pessoa, ReconhecedorFacial, extrair_nome
 from vigia import VigiaFacial
-from voz import Boca, Ouvidos, SeparadorFrases
+from voz import Boca, ControleDeFluidez, Ouvidos, SeparadorFrases
 
 COR_DONO, COR_PESSOA, COR_VISITANTE, COR_NINGUEM = "#b9a6ff", "#8fd3ff", "#ff8fd1", "#7d86a8"
 
@@ -239,35 +239,70 @@ class Assistente:
             self._falar_em_streaming(self.cerebro.responder_stream(texto))
 
     def _falar_em_streaming(self, pedacos) -> str:
-        """Mostra o texto no chat conforme o modelo escreve e fala cada frase assim que ela fica pronta."""
-        separador = SeparadorFrases()
-        partes, inicio = [], time.perf_counter()
-        primeira_frase = tempo_total = None
+        """Mostra o texto no chat conforme o modelo escreve e fala cada frase, sem a fala alcançar o texto.
+
+        Se o modelo escreve mais devagar do que a Elis fala, a voz desacelera um pouco e, se preciso,
+        a fala espera juntar texto antes de começar (ver ControleDeFluidez).
+        """
+        self.boca.iniciar_resposta()
+        separador, fluidez = SeparadorFrases(), ControleDeFluidez()
+        partes, retidas = [], []               # retidas: frases prontas que ainda não foram para a voz
+        chars_total, velocidade_modelo = 0, 0.0
+        inicio = time.perf_counter()
+        t_primeiro = primeira_frase = tempo_total = None
+        liberou, fator_usado = False, 1.0
+
+        def liberar():
+            nonlocal liberou, primeira_frase, fator_usado
+            if not retidas:
+                return
+            if not liberou:
+                liberou = True
+                primeira_frase = time.perf_counter() - inicio
+                self.janela.definir_estado("falando")
+            fator_usado = fluidez.fator_velocidade(chars_total, time.perf_counter() - t_primeiro)
+            for frase in retidas:
+                self.boca.enfileirar(frase, fator_usado)
+            retidas.clear()
+
         try:
             self.janela.iniciar_mensagem("elis")
             try:
                 for pedaco in pedacos:
+                    agora = time.perf_counter()
+                    if t_primeiro is None:
+                        t_primeiro = agora
                     partes.append(pedaco)
+                    chars_total += len(pedaco)
                     self.janela.acrescentar_mensagem(pedaco)
-                    for frase in separador.alimentar(pedaco):
-                        if primeira_frase is None:
-                            primeira_frase = time.perf_counter() - inicio
-                            self.janela.definir_estado("falando")
-                        self.boca.enfileirar(frase)
+                    retidas.extend(separador.alimentar(pedaco))
+                    if retidas and (liberou or fluidez.deve_liberar(
+                            sum(len(f) for f in retidas), chars_total, agora - t_primeiro)):
+                        liberar()
                 resto = separador.resto()
                 if resto:
-                    if primeira_frase is None:
-                        primeira_frase = time.perf_counter() - inicio
-                        self.janela.definir_estado("falando")
-                    self.boca.enfileirar(resto)
+                    retidas.append(resto)
+                liberar()
                 tempo_total = time.perf_counter() - inicio
+                if t_primeiro is not None:
+                    velocidade_modelo = chars_total / max(time.perf_counter() - t_primeiro, 0.1)
             finally:
                 self.janela.fechar_mensagem()
             if tempo_total is not None:
                 self._mostrar_tempos(tempo_total, primeira_frase, "resposta completa")
         finally:
             self.boca.esperar()          # só libera o microfone depois que ela terminar de falar
+            self._mostrar_voz(velocidade_modelo, fator_usado)
         return "".join(partes).strip()
+
+    def _mostrar_voz(self, velocidade_modelo: float, fator: float):
+        """Diagnóstico da fala: motor de voz, velocidade do modelo e pausas no meio da resposta."""
+        if not MOSTRAR_TEMPOS:
+            return
+        pausas = self.boca.pegar_pausas()
+        texto = ", ".join(f"{d:.1f}s ({m})" for m, d in pausas) if pausas else "nenhuma"
+        self.janela.escrever("sistema", f"[voz] {self.boca.motor} | modelo escreve {velocidade_modelo:.0f} car/s | "
+                                        f"fala a {fator * 100:.0f}% | pausas: {texto}")
 
     def _mostrar_tempos(self, segundos: float, primeira_frase: float | None = None,
                         rotulo: str = "modelo/ferramenta"):

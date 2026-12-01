@@ -8,17 +8,19 @@ from abc import ABC, abstractmethod
 from collections import deque
 from pathlib import Path
 
-from config import (EDGE_TOM, EDGE_VELOCIDADE, EDGE_VOZ, IDIOMA, KOKORO_MODELO, KOKORO_VELOCIDADE, KOKORO_VOZ, LIMIAR_VOZ_MINIMO, MODELO_WHISPER,
+from config import (EDGE_TOM, EDGE_VELOCIDADE, EDGE_VOZ, FALA_CHARS_POR_SEGUNDO, FALA_ESPERA_MAXIMA,
+                    FALA_ESTILO, FALA_TAMANHO_ESPERADO, FALA_VELOCIDADE_MINIMA, IDIOMA, KOKORO_MODELO, KOKORO_VELOCIDADE, KOKORO_VOZ, LIMIAR_VOZ_MINIMO, MODELO_WHISPER,
                     PASTA_DADOS, PROMPT_INICIAL_WHISPER, VOZ_MOTORES, VOZ_PIPER, VOZ_VELOCIDADE, WHISPER_BEAM)
 
 
 class Ouvidos:
+    """Capta o microfone com sounddevice e transcreve com faster-whisper."""
 
     TAXA = 16000
-    BLOCO = 1600            
-    SILENCIO_FINAL = 5     
-    ESPERA_MAXIMA = 100     
-    FRASE_MAXIMA = 200      
+    BLOCO = 1600            # 0,1 s por bloco
+    SILENCIO_FINAL = 9      # ~0,9 s de silêncio encerra a frase
+    ESPERA_MAXIMA = 100     # ~10 s sem fala -> desiste e tenta de novo
+    FRASE_MAXIMA = 200      # ~20 s
 
     def __init__(self, status_cb=None):
         self.ultimo_stt: float | None = None   # segundos gastos na última transcrição
@@ -34,6 +36,7 @@ class Ouvidos:
             self._status("Pronta")
 
     def ouvir(self, deve_continuar) -> str:
+        """Escuta uma frase. Retorna '' se não houve fala ou se foi interrompida."""
         import numpy as np
         import sounddevice as sd
 
@@ -84,6 +87,7 @@ class Ouvidos:
 
 
 def limpar_para_fala(texto: str) -> str:
+    """Tira o que não deve ser lido em voz alta: links, marcações de markdown e emojis."""
     texto = re.sub(r"https?://\S+", "", texto)
     texto = re.sub(r"[\U00010000-\U0010ffff\u2600-\u27bf]", "", texto)
     texto = re.sub(r"[*_`#>~|]+", "", texto)
@@ -91,12 +95,13 @@ def limpar_para_fala(texto: str) -> str:
 
 
 class SeparadorFrases:
+    """Recebe o texto aos pedaços e devolve frases inteiras, prontas para falar."""
 
     FIM = re.compile(r"(?<=[.!?…])\s+|\n+")
     ABREVIACOES = ("dr.", "dra.", "sr.", "sra.", "prof.", "ex.")
-    MINIMO_PRIMEIRA = 8    
-    MINIMO = 18             
-    LIMITE = 110            
+    MINIMO_PRIMEIRA = 20    # frases muito curtas são juntadas com a seguinte (fala mais natural e com menos pausas)
+    MINIMO = 30
+    LIMITE = 110            # sem pontuação por tanto tempo: corta na última vírgula
 
     def __init__(self):
         self._buf = ""
@@ -123,6 +128,7 @@ class SeparadorFrases:
         return frases
 
     def resto(self) -> str:
+        """O que sobrou no fim do texto (a última frase, que não tem espaço depois)."""
         resto, self._buf = self._buf.strip(), ""
         return resto
 
@@ -134,7 +140,41 @@ def _baixar(url: str, destino: Path):
     temporario.replace(destino)
 
 
+class ControleDeFluidez:
+    """Evita pausas no meio da resposta quando o modelo escreve mais devagar do que a Elis fala.
+
+    Duas medidas: (1) desacelera um pouco a voz para acompanhar o modelo (fator_velocidade);
+    (2) se mesmo assim a fala alcançaria o texto, espera juntar texto antes de começar (deve_liberar).
+    """
+
+    def __init__(self, estilo: str = FALA_ESTILO, chars_por_seg: float = FALA_CHARS_POR_SEGUNDO,
+                 tamanho_esperado: int = FALA_TAMANHO_ESPERADO, espera_maxima: float = FALA_ESPERA_MAXIMA,
+                 velocidade_minima: float = FALA_VELOCIDADE_MINIMA):
+        self.estilo, self.chars_por_seg = estilo, chars_por_seg
+        self.tamanho_esperado, self.espera_maxima = tamanho_esperado, espera_maxima
+        self.velocidade_minima = velocidade_minima
+
+    def fator_velocidade(self, chars_total: int, segundos: float) -> float:
+        """1.0 = fala normal; menor que 1 = fala mais devagar para acompanhar um modelo lento."""
+        if self.estilo != "fluida" or segundos < 1.0 or chars_total <= 0:
+            return 1.0
+        geracao = chars_total / segundos                      # caracteres por segundo do modelo
+        return min(1.0, max(self.velocidade_minima, 0.95 * geracao / self.chars_por_seg))
+
+    def deve_liberar(self, chars_prontos: int, chars_total: int, segundos: float) -> bool:
+        """Já pode começar a falar? chars_prontos: caracteres em frases completas; chars_total: tudo que o
+        modelo já escreveu; segundos: tempo desde o primeiro pedaço de texto."""
+        if self.estilo != "fluida" or segundos >= self.espera_maxima:
+            return True
+        geracao = chars_total / max(segundos, 0.5)
+        fala = self.chars_por_seg * self.fator_velocidade(chars_total, segundos)
+        if geracao >= fala:
+            return True
+        return chars_prontos >= (1 - geracao / fala) * self.tamanho_esperado
+
+
 class Sintetizador(ABC):
+    """Contrato de um motor de voz neural."""
 
     nome = "?"
 
@@ -143,11 +183,12 @@ class Sintetizador(ABC):
         """Baixa (se precisar) e carrega o modelo. Levanta exceção se não der."""
 
     @abstractmethod
-    def sintetizar(self, texto: str):
-        """Gera pares (áudio int16, taxa de amostragem) para o texto."""
+    def sintetizar(self, texto: str, fator: float = 1.0):
+        """Gera pares (áudio int16, taxa de amostragem). fator < 1 fala mais devagar."""
 
 
 class SintetizadorEdge(Sintetizador):
+    """Voz neural online da Microsoft (a mais natural). Precisa de internet."""
 
     nome = "edge"
     TAXA = 24000
@@ -156,7 +197,7 @@ class SintetizadorEdge(Sintetizador):
         import asyncio
 
         import edge_tts
-        import miniaudio  
+        import miniaudio  # noqa: F401  (confere que está instalado)
 
         status("Conectando à voz online...")
         vozes = asyncio.run(asyncio.wait_for(edge_tts.list_voices(), 15))
@@ -169,16 +210,19 @@ class SintetizadorEdge(Sintetizador):
         else:
             raise ValueError("nenhuma voz feminina pt-BR encontrada")
 
-    def sintetizar(self, texto):
+    def sintetizar(self, texto, fator=1.0):
         import asyncio
 
         import edge_tts
         import miniaudio
         import numpy as np
 
+        base = int(EDGE_VELOCIDADE.rstrip("%"))
+        rate = f"{int(round(base + (fator - 1.0) * 100)):+d}%"
+
         async def baixar() -> bytes:
             mp3 = bytearray()
-            comunicar = edge_tts.Communicate(texto, self._voz, rate=EDGE_VELOCIDADE, pitch=EDGE_TOM)
+            comunicar = edge_tts.Communicate(texto, self._voz, rate=rate, pitch=EDGE_TOM)
             async for pedaco in comunicar.stream():
                 if pedaco["type"] == "audio":
                     mp3.extend(pedaco["data"])
@@ -214,14 +258,16 @@ class SintetizadorKokoro(Sintetizador):
             raise ValueError(f"voz {KOKORO_VOZ!r} não existe neste modelo")
         self._kokoro.create("Olá.", voice=KOKORO_VOZ, speed=KOKORO_VELOCIDADE, lang="pt-br")   # aquecimento
 
-    def sintetizar(self, texto):
+    def sintetizar(self, texto, fator=1.0):
         import numpy as np
 
-        amostras, taxa = self._kokoro.create(texto, voice=KOKORO_VOZ, speed=KOKORO_VELOCIDADE, lang="pt-br")
+        amostras, taxa = self._kokoro.create(texto, voice=KOKORO_VOZ, speed=KOKORO_VELOCIDADE * fator,
+                                             lang="pt-br")
         yield (np.clip(amostras, -1.0, 1.0) * 32767).astype(np.int16), taxa
 
 
 class SintetizadorPiper(Sintetizador):
+    """Piper: voz neural local (as vozes em português do Brasil dele são masculinas)."""
 
     nome = "piper"
 
@@ -237,14 +283,21 @@ class SintetizadorPiper(Sintetizador):
             download_voice(VOZ_PIPER, pasta)
         status("Carregando a voz...")
         self._voz = PiperVoice.load(pasta / f"{VOZ_PIPER}.onnx")
-        self._config = SynthesisConfig(length_scale=VOZ_VELOCIDADE)
+        self._configurar = SynthesisConfig
 
-    def sintetizar(self, texto):
-        for pedaco in self._voz.synthesize(texto, self._config):
+    def sintetizar(self, texto, fator=1.0):
+        config = self._configurar(length_scale=VOZ_VELOCIDADE / max(fator, 0.1))
+        for pedaco in self._voz.synthesize(texto, config):
             yield pedaco.audio_int16_array, pedaco.sample_rate
 
 
 class Boca:
+    """Fala em voz alta, frase por frase.
+
+    Tenta os motores neurais de VOZ_MOTORES, na ordem; se nenhum funcionar, usa a voz do Windows (pyttsx3).
+    Funciona em dois andares: uma thread sintetiza a próxima frase enquanto outra toca a anterior,
+    então quase não há pausa entre as frases. Mede as pausas que ainda acontecerem e o motivo delas.
+    """
 
     MOTORES = {"edge": SintetizadorEdge, "kokoro": SintetizadorKokoro, "piper": SintetizadorPiper}
 
@@ -256,32 +309,50 @@ class Boca:
         self._cond = threading.Condition()
         self.motor = "carregando"          # nome do motor em uso, quando pronto
         self._indice, self._sint, self._tocando = -1, None, False
+        self._pausas: list = []            # (motivo, segundos) das pausas entre frases
+        self._ultimo_fim = None            # quando terminou de tocar a frase anterior
         threading.Thread(target=self._trabalho_sintese, daemon=True).start()
 
-  # uso 
-    def enfileirar(self, texto: str):
+    # ------------------------------ uso ------------------------------
+    def enfileirar(self, texto: str, fator: float = 1.0):
+        """Coloca uma frase na fila para falar, sem esperar. fator < 1 fala mais devagar."""
         texto = limpar_para_fala(texto)
         if not texto:
             return
         with self._cond:
             self._pendentes += 1
-        self._textos.put(texto)
+        self._textos.put((texto, time.monotonic(), fator))
 
     def esperar(self, tempo_maximo: float | None = 120):
+        """Espera a Elis terminar de falar tudo o que está na fila."""
         with self._cond:
             self._cond.wait_for(lambda: self._pendentes == 0, timeout=tempo_maximo)
 
+    def iniciar_resposta(self):
+        """Marca o começo de uma resposta nova: zera a contagem de pausas (as pausas só valem dentro de uma resposta)."""
+        with self._cond:
+            self._ultimo_fim, self._pausas = None, []
+
     def falar(self, texto: str):
+        """Fala e só volta quando termina."""
+        self.iniciar_resposta()
         self.enfileirar(texto)
         self.esperar()
+
+    def pegar_pausas(self) -> list:
+        """Pausas (motivo, segundos) entre frases desde a última chamada."""
+        with self._cond:
+            pausas, self._pausas = self._pausas, []
+        return pausas
 
     def _concluir(self):
         with self._cond:
             self._pendentes = max(0, self._pendentes - 1)
             self._cond.notify_all()
 
-    # motores 
+    # ------------------------------ motores ------------------------------
     def _proximo_sintetizador(self):
+        """Carrega o próximo motor da lista que funcionar. Devolve None se não restar nenhum."""
         while self._indice + 1 < len(VOZ_MOTORES):
             self._indice += 1
             nome = VOZ_MOTORES[self._indice]
@@ -306,39 +377,66 @@ class Boca:
         while True:
             self._falar_frase(self._textos.get())
 
-    def _falar_frase(self, texto: str):
+    def _falar_frase(self, item):
+        """Sintetiza uma frase. Se o motor falhar, tenta de novo e depois passa para o próximo."""
+        texto, t_enfileirado, fator = item
         falhas = 0
         while self._sint is not None:
             try:
-                audios = list(self._sint.sintetizar(texto))
+                audios = list(self._sint.sintetizar(texto, fator))
             except Exception as erro:
                 falhas += 1
                 print(f"[Boca] {self._sint.nome} falhou ({erro})")
                 if falhas >= 2:        # duas falhas seguidas: troca de motor
                     self._sint, falhas = self._proximo_sintetizador(), 0
                 continue
+            self._audios.put(("meta", t_enfileirado, time.monotonic()))   # para medir de onde vêm as pausas
             for audio in audios:
                 self._audios.put(audio)
             self._audios.put(None)     # marca o fim da frase; quem toca é que dá a frase por concluída
             return
         try:
-            self._falar_pyttsx3(texto)
+            self._falar_pyttsx3(texto, fator)
         except Exception as erro:
             print(f"[Boca] Falha ao falar: {erro}")
         self._concluir()
+
+    def _registrar_pausa(self, meta):
+        """Chamado quando uma frase começa a tocar: se demorou depois da anterior, anota o motivo."""
+        fim = self._ultimo_fim
+        if fim is None or meta is None:
+            return
+        espera = time.monotonic() - fim
+        if espera < 0.25:
+            return
+        _, t_enfileirado, t_sintetizado = meta
+        if t_enfileirado > fim - 0.05:
+            motivo = "modelo lento"        # a frase só chegou depois que a anterior acabou
+        elif t_sintetizado > fim - 0.05:
+            motivo = "voz lenta"           # a frase chegou a tempo, mas a voz demorou para gerar o áudio
+        else:
+            motivo = "outro"
+        with self._cond:
+            self._pausas.append((motivo, espera))
 
     def _trabalho_tocar(self):
         import numpy as np
         import sounddevice as sd
 
-        stream, taxa = None, None
+        stream, taxa, meta, comecou = None, None, None, False
         while True:
             item = self._audios.get()
             try:
                 if item is None:                       # fim de uma frase
                     if stream is not None:
                         stream.write(np.zeros((int(taxa * 0.12), 1), dtype=np.int16))   # respiro curto
+                        latencia = getattr(stream, "latency", 0)
+                        self._ultimo_fim = time.monotonic() + (latencia if isinstance(latencia, (int, float)) else 0)
+                    meta, comecou = None, False
                     self._concluir()
+                    continue
+                if isinstance(item[0], str):           # ("meta", quando entrou na fila, quando ficou pronta)
+                    meta = item
                     continue
                 audio, taxa_item = item
                 if stream is None or taxa_item != taxa:
@@ -348,6 +446,9 @@ class Boca:
                     taxa = taxa_item
                     stream = sd.OutputStream(samplerate=taxa, channels=1, dtype="int16")
                     stream.start()
+                if not comecou:
+                    comecou = True
+                    self._registrar_pausa(meta)
                 stream.write(np.asarray(audio, dtype=np.int16).reshape(-1, 1))
             except Exception as erro:
                 print(f"[Boca] Falha ao tocar: {erro}")
@@ -355,11 +456,11 @@ class Boca:
                     self._concluir()
 
     @staticmethod
-    def _falar_pyttsx3(texto: str):
+    def _falar_pyttsx3(texto: str, fator: float = 1.0):
         import pyttsx3
 
         motor = pyttsx3.init()                  # motor novo a cada frase: mais estável em threads
-        motor.setProperty("rate", 175)
+        motor.setProperty("rate", int(175 * fator))
         for voz in motor.getProperty("voices"):
             info = f"{voz.id} {voz.name}".lower()
             if any(k in info for k in ("portug", "brazil", "pt-br", "maria")):
